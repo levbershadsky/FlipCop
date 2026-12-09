@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FlipCop Radar</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">FLIP<span>COP</span></div>
+  <div id="status" class="status disconnected">DISCONNECTED</div>
+  <button id="connectBtn" class="btn">CONNECT</button>
+</header>
+
+<div id="alertBanner" class="alert-banner hidden">
+  <div class="alert-title">⚠ ALERT</div>
+  <div id="alertText"></div>
+</div>
+
+<nav>
+  <button data-tab="radar" class="tab active">RADAR</button>
+  <button data-tab="list" class="tab">DEVICES <span id="devCount"></span></button>
+  <button data-tab="alerts" class="tab">ALERTS <span id="alertCount"></span></button>
+  <button data-tab="rules" class="tab">RULES</button>
+</nav>
+
+<main>
+  <!-- RADAR TAB -->
+  <section id="tab-radar" class="tab-page active">
+    <div class="radar-wrap">
+      <canvas id="radar" width="360" height="360"></canvas>
+    </div>
+    <div class="scan-row">
+      <button id="scanBtn" class="btn primary" disabled>START SCAN</button>
+      <label class="chk"><input type="checkbox" id="stationsChk" checked> stations</label>
+      <label class="chk"><input type="checkbox" id="enrichChk" checked> get MACs</label>
+    </div>
+    <div class="stats-row">
+      <div class="stat"><span id="statAP">0</span><label>APs</label></div>
+      <div class="stat"><span id="statSTA">0</span><label>Stations</label></div>
+      <div class="stat hit"><span id="statHits">0</span><label>Hits</label></div>
+      <div class="stat"><span id="statSeen">0</span><label>Seen</label></div>
+    </div>
+  </section>
+
+  <!-- LIST TAB -->
+  <section id="tab-list" class="tab-page">
+    <ul id="devList" class="dev-list"></ul>
+    <div class="row">
+      <button id="exportBtn" class="btn">EXPORT CSV</button>
+      <button id="clearBtn" class="btn danger">CLEAR</button>
+    </div>
+  </section>
+
+  <!-- ALERTS TAB -->
+  <section id="tab-alerts" class="tab-page">
+    <div class="row small">
+      <label class="chk"><input type="checkbox" id="notifChk" checked> notifications</label>
+      <label class="chk"><input type="checkbox" id="soundChk" checked> sound</label>
+      <label class="chk"><input type="checkbox" id="vibroChk" checked> vibration</label>
+    </div>
+    <ul id="alertLog" class="alert-log"></ul>
+  </section>
+
+  <!-- RULES TAB -->
+  <section id="tab-rules" class="tab-page">
+    <p class="hint">One rule per line. Prefix <code>OUI:</code> for MAC prefix (aa:bb:cc), <code>SSID:</code> for name substring (case-insensitive), then <code>=Label</code>. Built-in rules cover Flock ALPR, fleet LTE routers, Motorola public-safety gear and more.</p>
+    <textarea id="rulesBox" spellcheck="false" placeholder="OUI:aa:bb:cc=My rule&#10;SSID:mykeyword=My rule"></textarea>
+    <div class="row small">
+      <label class="chk"><input type="checkbox" id="builtinChk" checked> built-in rules</label>
+      <button id="saveRulesBtn" class="btn">SAVE RULES</button>
+    </div>
+    <details>
+      <summary>Built-in rules</summary>
+      <ul id="builtinList" class="builtin-list"></ul>
+    </details>
+  </section>
+</main>
+
+<footer>
+  Passive observation of public wireless broadcasts. A match is a clue, not proof.
+  Know and follow your local laws. Not affiliated with S0PHIA/DetecX or Marauder.
+</footer>
+
+<script src="rules.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+# FlipCop
+
+**Passive Wi-Fi awareness radar for the Flipper Zero** — original, open-source software in the
+same capability class as commercial "signal awareness" apps (SØPHIA, etc.): it observes public
+Wi-Fi broadcasts around you, highlights police / fleet / surveillance-equipment signatures, and
+alerts you when they appear. Built for the **official Flipper Zero Wi-Fi Dev Board running
+Marauder firmware**.
+
+```
+      ┌───────────────┐   UART 115200   ┌──────────────────┐
+      │  Flipper Zero │◄───────────────►│  Wi-Fi Dev Board  │
+      │  FlipCop .fap │   GPIO 13/14    │  ESP32-S2 +       │
+      │  radar + alert│                 │  Marauder firmware│
+      └───────────────┘                 └──────────────────┘
+```
+
+No root. No cloud. No SIM. Passive listening only — it never transmits, deauths, or reads
+traffic. It sees the same public beacons any Wi-Fi scanner sees.
+
+---
+
+## What it does
+
+| Capability | Flipper app (.fap) | Phone PWA |
+|---|---|---|
+| Live Wi-Fi observation (SSIDs, MACs, RSSI, channel) | ✅ radar + list | ✅ radar + list |
+| Police / fleet / ALPR equipment signatures | ✅ built-in rules | ✅ same rules |
+| Watchlist with vibro + sound + visual alerts | ✅ | ✅ notifications + sound + vibration |
+| Mute list (filter known noise) | ✅ | ✅ |
+| Manufacturer (OUI) classification | ✅ (recent Marauder) | ✅ (recent Marauder) |
+| CSV session export | ✅ to SD card | ✅ download |
+| Runs while driving, phone-free | ✅ vibro/beep on the Flipper | — |
+| Stations (client devices) | ✅ Marauder v1.20+ | ✅ v1.20+ |
+
+### Built-in watch signatures
+
+- **Flock ALPR cameras** — the 27 community-verified OUIs (same list ESP32 Marauder uses) plus
+  `flock` SSID names
+- **Public-safety radio gear** — Motorola Solutions OUIs (police/fire radios, vehicle routers)
+- **Fleet/telematics hardware** — Sierra Wireless AirLink, CalAmp, Cradlepoint, Digi routers
+  (the LTE routers commonly installed in patrol and fleet vehicles)
+- **LPR/plate-capture vendors** — Vigilant, Genetec, `alpr`/`lpr-` SSID patterns
+- **Public-safety broadband** — `firstnet` / `band14` SSIDs
+- **Soft clues** — `police`, `patrol`, `cruiser`, `squad`, `axon`, lightbar vendors (`whelen`,
+  `fedsig`)
+- **Your own rules** — `rules.txt` (see below)
+
+A match is a **clue, not proof**. Consumer gear shares some OUIs, SSIDs lie, and absence of a
+match proves nothing. The app tells you what is broadcasting; you decide what it means.
+
+---
+
+## Hardware & firmware requirements
+
+- Flipper Zero
+- Official **Wi-Fi Dev Board** (ESP32-S2) attached to the GPIO header
+- **Marauder firmware** on the dev board (any version v1.2 through current v1.21+):
+  - v1.2–1.19: AP scanning only (`sniffbeacon`)
+  - v1.20+: APs + stations (`scanall`, auto-fallback if unsupported)
+  - recent versions: MAC/brand lookup via `info -a` (auto-detected)
+- For the PWA: an Android phone or desktop with Chrome/Edge (Web Serial), plus a USB-C data cable
+
+> The official dev board (ESP32-S2) has **no Bluetooth**. BLE observation is not part of v1.
+
+---
+
+## Install
+
+### 1. Flipper app
+
+Copy `flipcop/dist/flipcop.fap` to your Flipper:
+
+- **qFlipper**: drag the file onto the SD card into `apps/GPIO/`, or
+- **USB/FTP**: same path, or
+- Build it yourself (below) and `ufbt --install`? → `ufbt` then copy from `dist/`.
+
+The app appears under **Apps → GPIO → FlipCop Radar**. It starts scanning automatically when
+launched. Requires firmware with **API 88.2** (official firmware 1.5.1 or newer; current
+Momentum/Unleashed releases work).
+
+Controls:
+
+| Key | Radar screen | List screen | Detail screen |
+|---|---|---|---|
+| OK | Menu | Device details | Toggle watch |
+| Up | Start/stop scan | Move up | Move up |
+| Down | Device list | Move down | Move down |
+| Left | — | — | Toggle mute |
+| Back | Exit | Radar | Back |
+
+### 2. Phone dashboard (PWA)
+
+The PWA is a self-contained web app in [`pwa/`](pwa/). It talks to the **dev board directly**
+over USB Web Serial — the Flipper is not needed for this mode:
+
+1. Unplug the dev board from the Flipper and connect it to your phone with a **USB-C data
+   cable** (the board has its own USB-C port).
+2. Serve the `pwa/` folder over HTTPS or localhost, e.g.:
+   ```
+   cd pwa && python3 -m http.server 8080
+   ```
+   then open `http://localhost:8080` in Chrome — or host the folder on GitHub Pages / any static
+   host (Web Serial requires a secure context).
+3. **CONNECT** → pick the dev board serial port → **START SCAN**.
+4. Allow notifications when prompted. Mount the phone; alerts arrive as system notifications +
+   sound + vibration. The app holds a screen wake lock while connected.
+
+The PWA and the Flipper app share the same rule set and the same Marauder protocol
+(`sniffbeacon`/`scanall`, `list -a`/`list -c` polling, `info -a` enrichment).
+
+> **Honest limitation:** Web Serial works while the page is foregrounded. If you need
+> screen-off background alerts, use the Flipper app standalone (vibro/beep) — it needs no phone
+> at all.
+
+---
+
+## Watch rules & data files
+
+All files live in `/ext/apps_data/flipcop/` on the SD card and are created on first save:
+
+| File | Purpose |
+|---|---|
+| `settings.conf` | scan mode, alert mode, CSV logging, MAC enrichment, cooldown |
+| `watch.txt` | one entry per line: exact MAC (`aa:bb:cc:dd:ee:ff`) or SSID to alert on |
+| `mute.txt` | entries to never alert on |
+| `rules.txt` | custom signature rules |
+| `log_YYYYMMDD_HHMMSS.csv` | session CSV log (first-seen + every alert) |
+
+`rules.txt` format:
+
+```
+# OUI rules match the first 3 bytes of a MAC
+OUI:12:34:56=My fleet
+# SSID rules are case-insensitive substrings
+SSID:mykeyword=My network
+```
+
+You can also manage watch/mute entries on the device itself (device detail screen → OK =
+watch, Left = mute) or in the PWA (tap a device).
+
+---
+
+## Building from source
+
+### Flipper app
+
+```
+pip install ufbt
+cd flipcop
+ufbt            # builds dist/flipcop.fap against the latest SDK
+```
+
+### PWA
+
+No build step. To run the protocol test suite:
+
+```
+node pwa/test_parser.js
+```
+
+---
+
+## Project layout
+
+```
+flipcop/            Flipper Zero app (C, ufbt)
+  application.fam   app manifest
+  application.c     lifecycle + scenes
+  marauder.c/.h     Marauder serial client (worker thread, parser, poller)
+  devices.c/.h      deduplicated device database
+  rules.c/.h        built-in + user watch rules
+  csvlog.c/.h       CSV session logger
+  view_radar/…      radar, list, detail views
+  dist/flipcop.fap  prebuilt app (API 88.2)
+pwa/                phone dashboard (vanilla JS PWA)
+  index.html        UI
+  app.js            Web Serial Marauder client + radar + alerts
+  rules.js          shared built-in rule table
+  test_parser.js    protocol test suite (node)
+```
+
+## Roadmap
+
+- BLE observation (needs a BT-capable ESP32 board, or Flipper-native BLE scan where firmware
+  exposes it)
+- Web Bluetooth link: connect the PWA to the Flipper wirelessly while the FAP runs (custom GATT
+  service)
+- Wardrive-style GPS tagging with a GPS module
+
+## Legal & safety
+
+This software passively observes public wireless metadata in your vicinity, like any Wi-Fi
+scanner (WiGLE, Kismet, Marauder). It does not intercept communications, decrypt anything, jam
+anything, or identify people. Laws on scanner use vary by jurisdiction — know yours, and use
+judgment. The authors accept no liability for misuse.
+
+FlipCop is an original, independent project — not affiliated with or endorsed by DetecX/S0PHIA,
+Flipper Devices, or the ESP32 Marauder project. The Flock OUI list is reproduced from the
+publicly documented list in ESP32 Marauder.

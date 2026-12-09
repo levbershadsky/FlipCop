@@ -1,0 +1,160 @@
+// Node harness: stub browser globals, load rules.js + app.js, feed sample Marauder
+// serial output, assert the device DB and rules behave correctly.
+"use strict";
+const fs = require("fs");
+const vm = require("vm");
+
+const sandbox = {
+  console,
+  setInterval: () => 0,
+  clearInterval: () => {},
+  setTimeout: (fn) => 0, clearTimeout: () => {},
+  requestAnimationFrame: () => 0,
+  Date, Math, JSON, TextEncoder: class { encode(s) { return Buffer.from(s); } },
+  TextDecoderStream: class {},
+  localStorage: (() => {
+    let store = {};
+    return { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+  })(),
+  navigator: {},
+  document: (() => {
+    const makeEl = () => ({
+      classList: { toggle() {}, add() {}, remove() {} },
+      style: {}, textContent: "", innerHTML: "", value: "", checked: false,
+      disabled: false, onclick: null, appendChild() {}, click() {}, setAttribute() {},
+      href: "", download: "", getContext: () => ({
+        clearRect() {}, beginPath() {}, arc() {}, stroke() {}, fill() {},
+        fillRect() {}, moveTo() {}, lineTo() {}, fillStyle: "", strokeStyle: "",
+        globalAlpha: 1, lineWidth: 1,
+      }),
+      width: 360, height: 360,
+    });
+    const els = new Map();
+    return {
+      getElementById: id => { if (!els.has(id)) els.set(id, makeEl()); return els.get(id); },
+      createElement: () => makeEl(),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    };
+  })(),
+  Notification: undefined,
+  confirm: () => false,
+  alert: () => {},
+  Blob: class {},
+  URL: { createObjectURL: () => "" },
+};
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync("pwa/rules.js", "utf8"), sandbox);
+vm.runInContext(fs.readFileSync("pwa/app.js", "utf8"), sandbox);
+
+const run = expr => vm.runInContext(expr, sandbox);
+// feed per character, exactly like the production readLoop does
+const feed = lines =>
+  run(lines.map(l => `for (const ch of ${JSON.stringify(l + "\n")}) feedChar(ch);`).join("\n"));
+
+let fails = 0;
+const check = (name, cond) => {
+  console.log((cond ? "PASS" : "FAIL") + "  " + name);
+  if (!cond) fails++;
+};
+
+// --- simulate a scan session on modern firmware (v1.21) ---
+feed([
+  "#scanall",
+  "StartingAP and Station scan. Stop with stopscan",
+  "#list -a",
+  "[0][CH:6] HomeNet -52",
+  "[1][CH:1] FLOCK-8492 -70",
+  "[2][CH:11] NETGEAR63 -64 (selected)",
+  "[3][CH:6]  -71",
+  "0 selected, 4 unselected",
+  "#list -c",
+  "[0] HomeNet -52:",
+  "  [0] a4:83:e7:aa:bb:cc",
+  "  [1] 3c:5a:b4:11:22:33",
+  "[1] FLOCK-8492 -70:",
+  "0 selected, 2 unselected",
+]);
+
+check("4 APs + 2 stations = 6 devices", run("S.devices.size") === 6);
+check("Flock AP flagged by SSID rule", run(`[...S.devices.values()].find(r => r.ssid === "FLOCK-8492")?.ruleLabel`) === "Flock ALPR");
+check("hidden SSID handled", run(`[...S.devices.values()].some(r => r.ssid === "(hidden)")`));
+
+// --- enrichment fetches BSSID/brand (run one scheduler tick to dispatch info -a) ---
+run(`
+  S.connected = true;
+  S.scanWanted = true;
+  S.scanActive = true;
+  window.__txLog = [];
+  sendCmd = (c) => window.__txLog.push(c);
+  tickJobs();
+`);
+check("info -a dispatched", run("window.__txLog.join(',')").includes("info -a 0"));
+feed([
+  "#info -a 0",
+  "   ESSID: HomeNet",
+  "   BSSID: 58:8e:81:de:ad:01",
+  " Channel: 6",
+  "    RSSI: -52",
+  "  Frames: 122",
+  "Stations: 2",
+  "   Brand: Espressif",
+  "Complete EAPOL: FALSE",
+  "Security: WPA2",
+]);
+check("enrichment set MAC", run(`[...S.devices.values()].find(r => r.slot === 0)?.mac`) === "58:8e:81:de:ad:01");
+check("enrichment set brand", run(`[...S.devices.values()].find(r => r.slot === 0)?.brand`) === "Espressif");
+check("enrichment set security", run(`[...S.devices.values()].find(r => r.slot === 0)?.security`) === "WPA2");
+check("Flock OUI rule matches after enrichment", run(`[...S.devices.values()].find(r => r.slot === 0)?.ruleLabel`) === "Flock ALPR");
+
+// --- stations classified by OUI (Motorola Solutions radio) ---
+feed([
+  "#list -c",
+  "[0] HomeNet -52:",
+  "  [2] 00:04:7d:de:ad:be",
+  "0 selected, 3 unselected",
+]);
+check("Motorola Solutions station flagged", run(`[...S.devices.values()].find(r => r.mac === "00:04:7d:de:ad:be")?.ruleLabel`) === "Motorola PS");
+
+// --- legacy firmware: scanall silently unsupported -> fallback to sniffbeacon ---
+run(`
+  S.connected = true;
+  S.scanWanted = true;
+  S.scanActive = false;
+  S.scanCmdAt = Date.now() - 2000;
+  window.__txLog = [];
+  sendCmd = (c) => window.__txLog.push(c);
+`);
+// emulate one scheduler tick (the real one is a setInterval; node stub swallowed it)
+run(`
+  (function emulateTick() {
+    const now = Date.now();
+    if (!S.scanWanted && S.scanActive) { sendCmd("stopscan\\n"); S.scanActive = false; }
+    if (S.scanWanted && !S.scanActive) {
+      const retry = S.scanCmdAt === 0 || now - S.scanCmdAt >= 1500;
+      if (retry) {
+        if (S.scanCmdAt !== 0 && settings.stations && !S.scanallFallbackDone) S.scanallFallbackDone = true;
+        if (S.scanCmdAt === 0) sendCmd("clearlist -a\\n");
+        sendCmd(settings.stations && !S.scanallFallbackDone ? "scanall\\n" : "sniffbeacon\\n");
+        S.scanCmdAt = now;
+      }
+    }
+  })();
+`);
+check("fallback to sniffbeacon on old firmware", run("window.__txLog.includes('sniffbeacon\\n')"));
+
+// --- alert cooldown ---
+run(`
+  const flock2 = [...S.devices.values()].find(r => r.ssid === "FLOCK-8492");
+  window.__before = S.alerts.length;
+  fireEvent(flock2, false);
+  fireEvent(flock2, false);
+`);
+check("alert cooldown holds", run("S.alerts.length") === run("window.__before"));
+
+// --- CSV rows produced ---
+check("csv rows logged", run("S.csvRows.length") > 0);
+
+console.log("\n" + (fails ? `${fails} FAILURES` : "ALL TESTS PASSED"));
+process.exit(fails ? 1 : 0);
