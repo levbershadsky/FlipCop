@@ -75,11 +75,14 @@ DeviceRec* devdb_upsert_station(
     int8_t rssi,
     DevEvent* evt);
 
-// Upsert a BLE device by name (no MAC from Marauder list -b).
+// Upsert a BLE device by MAC (real MAC from raw advertisements when available)
+// and/or name (Marauder's list -b has no MAC).
 DeviceRec* devdb_upsert_ble(
     DevDB* db,
     const struct Rules* rules,
+    const uint8_t mac[6],
     const char* name,
+    const char* brand,
     int8_t rssi,
     DevEvent* evt);
 

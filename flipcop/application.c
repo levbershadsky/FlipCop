@@ -468,6 +468,20 @@ static void settings_enrich_change(VariableItem* item) {
     variable_item_set_current_value_text(item, idx ? "On" : "Off");
 }
 
+static void settings_ble_change(VariableItem* item) {
+    FlipCopApp* app = variable_item_get_context(item);
+    uint8_t idx = variable_item_get_current_value_index(item);
+    app->settings.ble_scan = idx != 0;
+    variable_item_set_current_value_text(item, idx ? "On" : "Off");
+    if(app->settings.ble_scan && !app->ble_scanner && blescanner_supported()) {
+        app->ble_scanner = blescanner_start(
+            &app->db, &app->rules, app->db_mutex, flipcop_on_device_event, app);
+    } else if(!app->settings.ble_scan && app->ble_scanner) {
+        blescanner_stop(app->ble_scanner);
+        app->ble_scanner = NULL;
+    }
+}
+
 static const uint16_t cooldown_values[] = {30, 60, 120, 300};
 
 static void settings_cooldown_change(VariableItem* item) {
@@ -515,6 +529,11 @@ static void scene_settings_on_enter(void* ctx) {
     variable_item_set_current_value_index(item, app->settings.enrich ? 1 : 0);
     variable_item_set_current_value_text(item, app->settings.enrich ? "On" : "Off");
 
+    item = variable_item_list_add(app->var_list, "BLE scan", 2, settings_ble_change, app);
+    variable_item_set_current_value_index(item, app->settings.ble_scan ? 1 : 0);
+    variable_item_set_current_value_text(
+        item, app->ble_scanner ? "On" : (blescanner_supported() ? "Off" : "N/A"));
+
     item = variable_item_list_add(app->var_list, "Cooldown", 4, settings_cooldown_change, app);
     uint8_t ci = 1;
     for(uint8_t i = 0; i < 4; i++)
@@ -555,10 +574,12 @@ static void scene_about_on_enter(void* ctx) {
     widget_reset(app->about_widget);
     widget_add_text_scroll_element(
         app->about_widget, 0, 0, 128, 64,
-        "FlipCop v1.0\nPassive Wi-Fi awareness radar for Flipper Zero + Marauder devboard.\n\n"
+        "FlipCop v1.1\nPassive Wi-Fi awareness radar for Flipper Zero + Marauder devboard.\n\n"
         "Observes public Wi-Fi broadcasts (SSIDs, MACs, signal). Matches police/fleet "
         "equipment signatures (Flock ALPR OUIs, fleet routers, radio vendors) and your "
         "own watch rules. Alerts with vibro/sound.\n\n"
+        "BLE observation (AirTags, phones) needs firmware with the BLE full stack "
+        "(Blue++ or a scanning fork); this build shows BLE scan: N/A otherwise.\n\n"
         "Commands used: stopscan, clearlist -a, sniffbeacon, scanall, list -a, list -c, info -a\n\n"
         "A match is a clue, not proof. Observe responsibly and follow local law. "
         "Original app - not affiliated with S0PHIA/DetecX or Marauder.");
@@ -679,12 +700,21 @@ int32_t flipcop_app(void* p) {
         app->scan_running = true;
         marauder_set_scan(&app->marauder, true);
     }
+    // Start BLE observation when supported and enabled
+    if(app->settings.ble_scan && blescanner_supported()) {
+        app->ble_scanner = blescanner_start(
+            &app->db, &app->rules, app->db_mutex, flipcop_on_device_event, app);
+    }
     if(app->settings.csv_log) csvlog_open(&app->csv);
 
     view_dispatcher_run(app->view_dispatcher);
 
     // Cleanup
     csvlog_close(&app->csv);
+    if(app->ble_scanner) {
+        blescanner_stop(app->ble_scanner);
+        app->ble_scanner = NULL;
+    }
     marauder_stop(&app->marauder);
     scene_manager_free(app->scene_manager);
     view_dispatcher_remove_view(app->view_dispatcher, FlipCopViewRadar);

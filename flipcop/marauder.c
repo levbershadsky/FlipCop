@@ -230,7 +230,7 @@ static void handle_ble_line(Marauder* m, const char* l) {
     if(!parse_ble_line(l, name, sizeof(name), &rssi)) return;
     DevEvent evt = DevEventUpdate;
     furi_mutex_acquire(m->db_mutex, FuriWaitForever);
-    DeviceRec* rec = devdb_upsert_ble(m->db, m->rules, name, (int8_t)rssi, &evt);
+    DeviceRec* rec = devdb_upsert_ble(m->db, m->rules, NULL, name, NULL, (int8_t)rssi, &evt);
     furi_mutex_release(m->db_mutex);
     if(rec && m->device_cb) m->device_cb(m->cb_ctx, rec, evt);
 }

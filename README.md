@@ -112,6 +112,31 @@ The PWA and the Flipper app share the same rule set and the same Marauder protoc
 > screen-off background alerts, use the Flipper app standalone (vibro/beep) — it needs no phone
 > at all.
 
+### 3. About BLE (read this before expecting Bluetooth features)
+
+The Flipper Zero's radio **hardware** supports BLE, but every shipping firmware — stock OFW,
+Momentum, Unleashed, RogueMaster — loads ST's **"BLE Light" radio stack, which is
+peripheral-only and cannot observe**. There is no scan API in any of their SDKs, so no app
+(including FlipCop) can scan BLE on them. This is a radio-stack limitation, not a missing
+header.
+
+FlipCop therefore ships BLE observation as a **separate build target**:
+
+- `flipcop.fap` — stock build. Wi-Fi via the dev board only. BLE row in settings shows `N/A`.
+- `flipcop_ble.fap` (source target `flipcop_ble`) — compiled with `FCP_BLE_SCAN=1` against a
+  firmware SDK that exports the scanning HAL (`furi_hal_bt_start_scanning`). That exists today
+  only in specialized builds: **Flipper Blue++**, elhenro's patched Momentum, and
+  eternal-flame-AD's Unleashed fork. You must flash such a firmware first; it replaces your
+  current one. On it, FlipCop scans BLE advertisements with real MACs and adds AirTag/FindMy
+  and Flock-battery detections to the same radar and rules.
+
+Practical alternatives without swapping firmware:
+
+- A Bluetooth-capable ESP32 board (C3/S3, ~$10) running Marauder — FlipCop already parses its
+  `list -b` BLE output (name + RSSI, no MACs).
+- Your phone: its BLE radio is the best tracker/phone detector you own; a future companion app
+  could scan BLE natively with background notifications.
+
 ---
 
 ## Watch rules & data files
@@ -147,7 +172,15 @@ watch, Left = mute) or in the PWA (tap a device).
 ```
 pip install ufbt
 cd flipcop
-ufbt            # builds dist/flipcop.fap against the latest SDK
+ufbt fap_flipcop        # stock build (official SDK): Wi-Fi radar -> dist/flipcop.fap
+```
+
+BLE-enabled build (only useful on firmware that exports the BLE scanning API — see "About
+BLE"):
+
+```
+ufbt update --index-url=<SDK index of a scanning-capable firmware> --channel=<its channel>
+ufbt fap_flipcop_ble    # -> dist/flipcop_ble.fap
 ```
 
 ### PWA
@@ -164,14 +197,15 @@ node pwa/test_parser.js
 
 ```
 flipcop/            Flipper Zero app (C, ufbt)
-  application.fam   app manifest
+  application.fam   app manifest (two targets: flipcop, flipcop_ble)
   application.c     lifecycle + scenes
   marauder.c/.h     Marauder serial client (worker thread, parser, poller)
+  blescanner.c/.h   BLE observation via the Flipper's own radio (full-stack firmware only)
   devices.c/.h      deduplicated device database
   rules.c/.h        built-in + user watch rules
   csvlog.c/.h       CSV session logger
   view_radar/…      radar, list, detail views
-  dist/flipcop.fap  prebuilt app (API 88.2)
+  dist/flipcop.fap  prebuilt stock app (API 88.2; runs on stock/Unleashed/Momentum)
 pwa/                phone dashboard (vanilla JS PWA)
   index.html        UI
   app.js            Web Serial Marauder client + radar + alerts
@@ -181,11 +215,10 @@ pwa/                phone dashboard (vanilla JS PWA)
 
 ## Roadmap
 
-- BLE observation (needs a BT-capable ESP32 board, or Flipper-native BLE scan where firmware
-  exposes it)
+- Wardrive-style GPS tagging with a GPS module
+- Phone-side native app for BLE scanning with background notifications
 - Web Bluetooth link: connect the PWA to the Flipper wirelessly while the FAP runs (custom GATT
   service)
-- Wardrive-style GPS tagging with a GPS module
 
 ## Legal & safety
 

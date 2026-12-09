@@ -142,8 +142,10 @@ static void radar_draw_cb(Canvas* canvas, void* _model) {
     }
     uint32_t seen = app->db.count;
     uint32_t hits = 0;
+    uint32_t ble = 0;
     for(size_t i = 0; i < app->db.count; i++) {
         if(app->db.items[i].rule_id != 0) hits++;
+        if(app->db.items[i].type == DevTypeBLE) ble++;
     }
     furi_mutex_release(app->db_mutex);
 
@@ -181,6 +183,10 @@ static void radar_draw_cb(Canvas* canvas, void* _model) {
         canvas_draw_str(canvas, 76, 28, buf);
         snprintf(buf, sizeof(buf), "Hits:%lu", (unsigned long)hits);
         canvas_draw_str(canvas, 76, 38, buf);
+        if(ble > 0) {
+            snprintf(buf, sizeof(buf), "BT:%lu", (unsigned long)ble);
+            canvas_draw_str(canvas, 76, 48, buf);
+        }
     }
 
     // ---- Bottom hint ----

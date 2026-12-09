@@ -189,7 +189,9 @@ DeviceRec* devdb_upsert_station(
 DeviceRec* devdb_upsert_ble(
     DevDB* db,
     const struct Rules* rules,
+    const uint8_t mac[6],
     const char* name,
+    const char* brand,
     int8_t rssi,
     DevEvent* evt) {
     uint32_t now = furi_get_tick();
@@ -197,8 +199,14 @@ DeviceRec* devdb_upsert_ble(
     const char* nm = (name && name[0]) ? name : "(unknown)";
     DeviceRec* rec = NULL;
     for(size_t i = 0; i < db->count; i++) {
-        if(db->items[i].type == DevTypeBLE && strcmp(db->items[i].ssid, nm) == 0) {
-            rec = &db->items[i];
+        DeviceRec* r = &db->items[i];
+        if(r->type != DevTypeBLE) continue;
+        if(mac && r->mac_known && memcmp(r->mac, mac, 6) == 0) {
+            rec = r;
+            break;
+        }
+        if(!mac && !r->mac_known && strcmp(r->ssid, nm) == 0) {
+            rec = r;
             break;
         }
     }
@@ -213,7 +221,15 @@ DeviceRec* devdb_upsert_ble(
         rec->first_seen = now;
         strncpy(rec->ssid, nm, DEV_SSID_MAX - 1);
         rec->ssid[DEV_SSID_MAX - 1] = '\0';
+        if(mac) {
+            memcpy(rec->mac, mac, 6);
+            rec->mac_known = true;
+        }
         db->seen_total++;
+    }
+    if(brand && brand[0]) {
+        strncpy(rec->brand, brand, DEV_BRAND_MAX - 1);
+        rec->brand[DEV_BRAND_MAX - 1] = '\0';
     }
     uint8_t prev_rule;
     devdb_touch(rec, rssi, now);

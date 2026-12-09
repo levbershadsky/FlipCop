@@ -11,6 +11,7 @@ void settings_defaults(Settings* s) {
     s->alert_mode = AlertVibroSound;
     s->csv_log = true;
     s->enrich = true;
+    s->ble_scan = true;
     s->cooldown_s = 60;
 }
 
@@ -46,6 +47,8 @@ void settings_load(Settings* s) {
                     s->csv_log = atoi(val) != 0;
                 } else if(strcmp(key, "enrich") == 0) {
                     s->enrich = atoi(val) != 0;
+                } else if(strcmp(key, "ble_scan") == 0) {
+                    s->ble_scan = atoi(val) != 0;
                 } else if(strcmp(key, "cooldown_s") == 0) {
                     s->cooldown_s = (uint16_t)atoi(val);
                 }
@@ -66,11 +69,12 @@ void settings_save(const Settings* s) {
         int n = snprintf(
             buf,
             sizeof(buf),
-            "scan_mode=%u\nalert_mode=%u\ncsv_log=%u\nenrich=%u\ncooldown_s=%u\n",
+            "scan_mode=%u\nalert_mode=%u\ncsv_log=%u\nenrich=%u\nble_scan=%u\ncooldown_s=%u\n",
             s->scan_mode,
             s->alert_mode,
             s->csv_log ? 1 : 0,
             s->enrich ? 1 : 0,
+            s->ble_scan ? 1 : 0,
             s->cooldown_s);
         if(n > 0) storage_file_write(file, buf, (size_t)n);
     }

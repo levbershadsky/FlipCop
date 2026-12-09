@@ -16,6 +16,7 @@
 #include "rules.h"
 #include "devices.h"
 #include "marauder.h"
+#include "blescanner.h"
 #include "csvlog.h"
 #include "settings.h"
 #include "view_radar.h"
@@ -73,6 +74,7 @@ typedef struct FlipCopApp {
     Rules rules;
     DevDB db;
     Marauder marauder;
+    BleScanner* ble_scanner;
     CsvLog csv;
 
     // Views / modules

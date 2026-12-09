@@ -16,6 +16,7 @@ typedef struct {
     uint8_t alert_mode;  // AlertMode
     bool csv_log;
     bool enrich;         // fetch BSSID/brand via "info -a" (recent Marauder)
+    bool ble_scan;       // BLE observation via the Flipper's own radio (full stack only)
     uint16_t cooldown_s; // alert cooldown per device
 } Settings;
 
