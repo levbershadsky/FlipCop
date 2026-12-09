@@ -1,0 +1,15 @@
+App(
+    appid="flipcop",
+    name="FlipCop Radar",
+    fap_version=(1, 0),
+    fap_description="Passive Wi-Fi awareness radar. Police/fleet/equipment watch rules with alerts, watchlist, mute and CSV logging. Drives a WiFi devboard running Marauder over UART.",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="flipcop_app",
+    requires=["gui"],
+    stack_size=6 * 1024,
+    order=91,
+    fap_icon="flipcop_10px.png",
+    fap_category="GPIO",
+    fap_author="FlipCop",
+    fap_weburl="https://github.com/flipcop/flipcop",
+)
