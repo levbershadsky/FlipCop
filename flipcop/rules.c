@@ -10,7 +10,13 @@
 //
 // OUIs below are public IEEE registrations. Flock OUI list mirrors the
 // community-maintained list used by ESP32 Marauder (WiFiScan.h), which is
-// field-verified against Flock Safety ALPR cameras. Vendor OUIs:
+// field-verified against Flock Safety ALPR cameras. The police vendor table
+// (oui_police) covers body/in-car cameras (Axon, WatchGuard, Digital Ally,
+// ICOP, PRO-VISION, Zepcam, Vievu, i-PRO, Safety Vision, IPT), gunshot
+// detection (ShotSpotter), speed/red-light enforcement (Gatsometer, Redflex,
+// Sensys, Idemia, Decatur), plate readers (Genetec, Adaptive Recognition,
+// Ubicquia), police forensics/upfits (Cellebrite, Patrol Products) and more
+// Motorola Solutions / Cradlepoint vehicle gear. Vendor OUIs:
 //   Motorola Solutions Inc. (police/fire radios, vehicle routers)
 //   CalAmp / Sierra Wireless / Cradlepoint / Digi (fleet LTE routers, telematics)
 // ---------------------------------------------------------------------------
@@ -56,6 +62,47 @@ static const uint8_t oui_sierra6[] = {0xCC, 0x93, 0x4A};
 static const uint8_t oui_cradlepoint[] = {0x00, 0x30, 0x44};
 static const uint8_t oui_digi[] = {0x00, 0x40, 0x9D};
 
+// Police / surveillance vendor OUIs. Every entry is a 24-bit MA-L block with a
+// single registrant, each verified against an IEEE registry snapshot (Wireshark
+// manuf). Larger vendor blocks (MA-M/MA-S — e.g. Kustom Signals 58:E8:76:C,
+// Applied Concepts/Stalker 1C:82:59:D, Fusus 7C:83:34:4) are deliberately
+// excluded: their /24 prefix is shared with many unrelated companies, so
+// truncating to 3 bytes would false-alert on ordinary gear. Vendor identities
+// and field relevance cross-checked against public IEEE registrations and
+// community signature research (all-cameras-are-beacons, flock-you,
+// RFSentinel/OVERWATCH documentation).
+static const uint8_t oui_police[][3] = {
+    {0x00, 0x25, 0xDF}, // Axon Enterprise (body cams, TASER, holsters)
+    {0xD8, 0x1F, 0x65}, // Axon equipment (field-attributed; IEEE: Private)
+    {0x48, 0x46, 0x8D}, // Zepcam (dedicated body-worn cameras)
+    {0xFC, 0x01, 0x9E}, // Vievu (body cams, now Axon)
+    {0x00, 0x1C, 0x3F}, // International Police Technologies (in-car video)
+    {0x00, 0x1D, 0x96}, // WatchGuard Video (in-car/body cams, Motorola)
+    {0x00, 0x23, 0xBD}, // Digital Ally (in-car/body cams)
+    {0x00, 0x1B, 0xBE}, // ICOP Digital (in-car video)
+    {0x9C, 0x83, 0xBF}, // PRO-VISION (fleet/body cams)
+    {0xD4, 0x2D, 0xC5}, // i-PRO (body/surveillance cams)
+    {0x00, 0x22, 0xAF}, // Safety Vision (police/transit mobile video)
+    {0xD4, 0x11, 0xD6}, // ShotSpotter / SoundThinking (gunshot sensors)
+    {0x00, 0x18, 0x29}, // Gatsometer (speed/traffic enforcement)
+    {0x00, 0x30, 0x7E}, // Redflex (red-light/speed cameras)
+    {0x00, 0x22, 0x9F}, // Sensys Traffic (traffic enforcement)
+    {0x00, 0x1D, 0x4D}, // Adaptive Recognition (ANPR/ALPR)
+    {0x00, 0x24, 0xAE}, // Idemia Public Security (speed cameras)
+    {0x94, 0x7B, 0xBE}, // Ubicquia (streetlight hubs feeding police ALPR)
+    {0x00, 0x0A, 0xB1}, // Genetec (AutoVu ALPR)
+    {0x00, 0xBF, 0x15}, // Genetec
+    {0x0C, 0xBF, 0x15}, // Genetec
+    {0x6C, 0x18, 0x11}, // Decatur Electronics (police speed radar)
+    {0x38, 0x43, 0x69}, // Patrol Products Consortium (police vehicle upfits)
+    {0x00, 0x16, 0x00}, // Cellebrite (phone forensics)
+    {0x4C, 0xCC, 0x34}, // Motorola Solutions
+    {0x10, 0x74, 0x6F}, // Motorola Solutions Malaysia
+    {0x9C, 0x86, 0x2B}, // Motorola Solutions Malaysia
+    {0xB8, 0xE2, 0x8C}, // Motorola Solutions Malaysia
+    {0x00, 0xE0, 0x1C}, // Cradlepoint (vehicle routers)
+};
+
 static const BuiltinRule builtin_rules[] = {
     {"Flock ALPR", oui_flock, NULL},
     {"Flock ALPR", oui_flock2, NULL},
@@ -96,9 +143,44 @@ static const BuiltinRule builtin_rules[] = {
     {"Fleet LTE", oui_sierra6, NULL},
     {"Fleet router", oui_cradlepoint, NULL},
     {"Fleet router", oui_digi, NULL},
+    // Police / surveillance vendor OUIs (IEEE-verified single-registrant blocks)
+    {"Axon bodycam", oui_police[0], NULL},
+    {"Axon (field)", oui_police[1], NULL},
+    {"Zepcam bodycam", oui_police[2], NULL},
+    {"Vievu bodycam", oui_police[3], NULL},
+    {"IPT police video", oui_police[4], NULL},
+    {"WatchGuard cam", oui_police[5], NULL},
+    {"Digital Ally", oui_police[6], NULL},
+    {"ICOP video", oui_police[7], NULL},
+    {"Pro-Vision cam", oui_police[8], NULL},
+    {"i-PRO cam", oui_police[9], NULL},
+    {"Safety Vision", oui_police[10], NULL},
+    {"ShotSpotter", oui_police[11], NULL},
+    {"Gatsometer", oui_police[12], NULL},
+    {"Redflex", oui_police[13], NULL},
+    {"Sensys traffic", oui_police[14], NULL},
+    {"Adaptive LPR", oui_police[15], NULL},
+    {"Idemia PS", oui_police[16], NULL},
+    {"Ubicquia ALPR", oui_police[17], NULL},
+    {"Genetec", oui_police[18], NULL},
+    {"Genetec", oui_police[19], NULL},
+    {"Genetec", oui_police[20], NULL},
+    {"Decatur radar", oui_police[21], NULL},
+    {"Patrol Products", oui_police[22], NULL},
+    {"Cellebrite", oui_police[23], NULL},
+    {"Motorola PS", oui_police[24], NULL},
+    {"Motorola PS", oui_police[25], NULL},
+    {"Motorola PS", oui_police[26], NULL},
+    {"Motorola PS", oui_police[27], NULL},
+    {"Fleet router", oui_police[28], NULL},
     // SSID-name based clues (case-insensitive substrings)
     {"Flock ALPR", NULL, "flock"},
     {"Axon cam", NULL, "axon"},
+    {"Axon cam", NULL, "ab2-"}, // Axon Body 2/3/4 pairing networks
+    {"Axon cam", NULL, "ab3-"},
+    {"Axon cam", NULL, "ab4-"},
+    {"Flock battery", NULL, "fs ext battery"},
+    {"Flock Penguin", NULL, "penguin"},
     {"Vigilant LPR", NULL, "vigilant"},
     {"Genetec LPR", NULL, "genetec"},
     {"FirstNet PS", NULL, "firstnet"},

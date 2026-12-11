@@ -576,7 +576,8 @@ static void scene_about_on_enter(void* ctx) {
         app->about_widget, 0, 0, 128, 64,
         "FlipCop v1.1\nPassive Wi-Fi awareness radar for Flipper Zero + Marauder devboard.\n\n"
         "Observes public Wi-Fi broadcasts (SSIDs, MACs, signal). Matches police/fleet "
-        "equipment signatures (Flock ALPR OUIs, fleet routers, radio vendors) and your "
+        "equipment signatures (Flock ALPR, Axon/body-cam and fleet-radio vendor OUIs, "
+        "speed-enforcement and gunshot-detection gear) and your "
         "own watch rules. Alerts with vibro/sound.\n\n"
         "BLE observation (AirTags, phones) needs firmware with the BLE full stack "
         "(Blue++ or a scanning fork); this build shows BLE scan: N/A otherwise.\n\n"

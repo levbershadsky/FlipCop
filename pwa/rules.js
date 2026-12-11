@@ -9,6 +9,44 @@ const FLOCK_OUIS = [
   "f8:a2:d6","e0:0a:f6","00:f4:8d","d0:39:57","e8:d0:fc","b4:1e:52",
 ];
 
+// Police / surveillance vendor OUIs. 24-bit MA-L blocks with a single
+// registrant, verified against an IEEE registry snapshot (Wireshark manuf).
+// MA-M/MA-S vendor blocks (Kustom, Stalker, Fusus, ...) are excluded on
+// purpose: their /24 prefix is shared with unrelated companies. Vendor
+// identities cross-checked against community signature research
+// (all-cameras-are-beacons, flock-you, RFSentinel/OVERWATCH docs).
+const POLICE_OUIS = [
+  ["Axon bodycam", "00:25:df"],   // Axon Enterprise (body cams, TASER)
+  ["Axon (field)", "d8:1f:65"],   // field-attributed to Axon; IEEE: Private
+  ["Zepcam bodycam", "48:46:8d"], // dedicated body-worn cameras
+  ["Vievu bodycam", "fc:01:9e"],  // body cams, now Axon
+  ["IPT police video", "00:1c:3f"], // International Police Technologies
+  ["WatchGuard cam", "00:1d:96"], // in-car/body cams (Motorola)
+  ["Digital Ally", "00:23:bd"],   // in-car/body cams
+  ["ICOP video", "00:1b:be"],     // in-car video
+  ["Pro-Vision cam", "9c:83:bf"], // fleet/body cams
+  ["i-PRO cam", "d4:2d:c5"],      // body/surveillance cams
+  ["Safety Vision", "00:22:af"],  // police/transit mobile video
+  ["ShotSpotter", "d4:11:d6"],    // gunshot detection sensors
+  ["Gatsometer", "00:18:29"],     // speed/traffic enforcement
+  ["Redflex", "00:30:7e"],         // red-light/speed cameras
+  ["Sensys traffic", "00:22:9f"], // traffic enforcement
+  ["Adaptive LPR", "00:1d:4d"],   // ANPR/ALPR
+  ["Idemia PS", "00:24:ae"],      // speed cameras
+  ["Ubicquia ALPR", "94:7b:be"], // streetlight hubs feeding police ALPR
+  ["Genetec", "00:0a:b1"],        // AutoVu ALPR
+  ["Genetec", "00:bf:15"],
+  ["Genetec", "0c:bf:15"],
+  ["Decatur radar", "6c:18:11"],  // police speed radar
+  ["Patrol Products", "38:43:69"], // police vehicle upfits
+  ["Cellebrite", "00:16:00"],     // phone forensics
+  ["Motorola PS", "4c:cc:34"],
+  ["Motorola PS", "10:74:6f"],    // Motorola Solutions Malaysia
+  ["Motorola PS", "9c:86:2b"],
+  ["Motorola PS", "b8:e2:8c"],
+  ["Fleet router", "00:e0:1c"],  // Cradlepoint vehicle routers
+];
+
 const BUILTIN_RULES = [
   // [label, oui or null, ssid substring or null]
   ...FLOCK_OUIS.map(o => ["Flock ALPR", o, null]),
@@ -24,8 +62,14 @@ const BUILTIN_RULES = [
   ["Fleet LTE", "cc:93:4a", null],
   ["Fleet router", "00:30:44", null], // Cradlepoint
   ["Fleet router", "00:40:9d", null], // Digi International
+  ...POLICE_OUIS.map(([label, oui]) => [label, oui, null]),
   ["Flock ALPR", null, "flock"],
   ["Axon cam", null, "axon"],
+  ["Axon cam", null, "ab2-"], // Axon Body 2/3/4 pairing networks
+  ["Axon cam", null, "ab3-"],
+  ["Axon cam", null, "ab4-"],
+  ["Flock battery", null, "fs ext battery"],
+  ["Flock Penguin", null, "penguin"],
   ["Vigilant LPR", null, "vigilant"],
   ["Genetec LPR", null, "genetec"],
   ["FirstNet PS", null, "firstnet"],

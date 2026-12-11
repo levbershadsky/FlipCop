@@ -117,6 +117,26 @@ feed([
 ]);
 check("Motorola Solutions station flagged", run(`[...S.devices.values()].find(r => r.mac === "00:04:7d:de:ad:be")?.ruleLabel`) === "Motorola PS");
 
+// --- police vendor rules: IEEE-verified OUIs + Axon/Flock SSID patterns ---
+feed([
+  "#list -a",
+  "[4][CH:1] AB2-839211 -55",
+  "[5][CH:6] FS Ext Battery -80",
+  "[6][CH:1] Penguin-1234567890 -88",
+  "#list -c",
+  "[0] HomeNet -52:",
+  "  [3] 00:25:df:11:22:33",
+  "  [4] d4:11:d6:44:55:66",
+  "  [5] 4c:cc:34:77:88:99",
+  "0 selected, 3 unselected",
+]);
+check("Axon bodycam OUI flagged", run(`[...S.devices.values()].find(r => r.mac === "00:25:df:11:22:33")?.ruleLabel`) === "Axon bodycam");
+check("ShotSpotter OUI flagged", run(`[...S.devices.values()].find(r => r.mac === "d4:11:d6:44:55:66")?.ruleLabel`) === "ShotSpotter");
+check("Motorola PS new block flagged", run(`[...S.devices.values()].find(r => r.mac === "4c:cc:34:77:88:99")?.ruleLabel`) === "Motorola PS");
+check("Axon pairing SSID flagged", run(`[...S.devices.values()].find(r => r.ssid === "AB2-839211")?.ruleLabel`) === "Axon cam");
+check("Flock battery SSID flagged", run(`[...S.devices.values()].find(r => r.ssid === "FS Ext Battery")?.ruleLabel`) === "Flock battery");
+check("Penguin SSID flagged", run(`[...S.devices.values()].find(r => r.ssid === "Penguin-1234567890")?.ruleLabel`) === "Flock Penguin");
+
 // --- legacy firmware: scanall silently unsupported -> fallback to sniffbeacon ---
 run(`
   S.connected = true;

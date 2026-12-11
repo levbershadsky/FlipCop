@@ -34,16 +34,56 @@ traffic. It sees the same public beacons any Wi-Fi scanner sees.
 
 ### Built-in watch signatures
 
-- **Flock ALPR cameras** — the 27 community-verified OUIs (same list ESP32 Marauder uses) plus
-  `flock` SSID names
-- **Public-safety radio gear** — Motorola Solutions OUIs (police/fire radios, vehicle routers)
-- **Fleet/telematics hardware** — Sierra Wireless AirLink, CalAmp, Cradlepoint, Digi routers
-  (the LTE routers commonly installed in patrol and fleet vehicles)
-- **LPR/plate-capture vendors** — Vigilant, Genetec, `alpr`/`lpr-` SSID patterns
-- **Public-safety broadband** — `firstnet` / `band14` SSIDs
-- **Soft clues** — `police`, `patrol`, `cruiser`, `squad`, `axon`, lightbar vendors (`whelen`,
-  `fedsig`)
-- **Your own rules** — `rules.txt` (see below)
+**Flock ALPR / plate readers**
+- The 27 community-verified Flock radio-module OUIs (same list ESP32 Marauder uses)
+- Flock Safety's own IEEE block (`B4:1E:52`)
+- SSID/name patterns: `flock` (covers `Flock-XXXXXX` hotspots, `Flock Camera`,
+  `flocksafety`, `flockos`), `fs ext battery`, `penguin` (Penguin battery packs),
+  `alpr`/`lpr-`, Vigilant and Genetec (AutoVu) LPR vendors incl. their OUIs,
+  Ubicquia streetlight hubs that feed police plate readers
+
+**Police body & in-car cameras** (IEEE-verified vendor blocks)
+- Axon Enterprise (`00:25:DF`, plus field-attributed `D8:1F:65`), Vievu, Zepcam,
+  WatchGuard Video (Motorola), Digital Ally, ICOP Digital, International Police
+  Technologies (VisionHawk), PRO-VISION, i-PRO, Safety Vision
+- Axon pairing network SSIDs: `AB2-` / `AB3-` / `AB4-` (Body 2/3/4) and `axon`
+  hotspots — a body cam broadcasting next to you is about as strong a clue as
+  Wi-Fi gets
+
+**Speed / traffic enforcement**
+- Gatsometer, Redflex, Sensys Traffic, Idemia Public Security, Decatur Electronics
+  (police radar), plus `police`, `patrol`, `cruiser`, `squad` soft clues
+
+**Gunshot detection & forensics**
+- ShotSpotter / SoundThinking acoustic sensors (police-exclusive vendor)
+- Cellebrite phone-forensic extraction gear, Patrol Products Consortium police
+  vehicle upfits (tablets/control systems)
+
+**Public-safety radio & fleet comms**
+- Motorola Solutions OUIs (7 blocks — police/fire radios, vehicle routers,
+  Vigilant LPR), Sierra Wireless AirLink, CalAmp, Cradlepoint (3 blocks), Digi
+- `firstnet` / `band14` public-safety broadband SSIDs, lightbar vendors
+  (`whelen`, `fedsig`)
+
+**Your own rules** — `rules.txt` (see below)
+
+Every police-vendor OUI above is a 24-bit IEEE registration with a single
+registrant, checked against an IEEE registry snapshot; larger vendor blocks
+(MA-M/MA-S — e.g. Kustom Signals radar `58:E8:76:C`, Stalker radar
+`1C:82:59:D`, Fusus crime-center hubs) are deliberately **excluded** because
+their /24 prefix is shared with unrelated companies and would false-alert.
+Add them yourself via `rules.txt` if you accept that trade-off.
+
+Honest limitations, from the same field research:
+- Flock turned its camera hotspot **off around December 2025**; current cameras
+  sit in station mode and send probe requests instead of beacons, so the SSID
+  rules mostly find older cameras. The OUIs still catch hardware that does
+  beacon.
+- Several Flock "module" OUIs belong to radio-module makers (Liteon, Silicon
+  Labs, USI) whose chips are in laptops and smart plugs too — occasional false
+  "Flock" hits are possible; mute a device from the list view if it annoys you.
+- Body cams and radars often stay silent until they sync; a match proves the
+  gear is there, not that it is aimed at you.
 
 A match is a **clue, not proof**. Consumer gear shares some OUIs, SSIDs lie, and absence of a
 match proves nothing. The app tells you what is broadcasting; you decide what it means.
@@ -229,4 +269,7 @@ judgment. The authors accept no liability for misuse.
 
 FlipCop is an original, independent project — not affiliated with or endorsed by DetecX/S0PHIA,
 Flipper Devices, or the ESP32 Marauder project. The Flock OUI list is reproduced from the
-publicly documented list in ESP32 Marauder.
+publicly documented list in ESP32 Marauder. Police-vendor OUIs are public IEEE registrations;
+their vendor identities and field relevance were cross-checked against community signature
+research (all-cameras-are-beacons, flock-you, RFSentinel, OVERWATCH) — identifiers only, no
+code taken from those projects.
