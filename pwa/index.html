@@ -3,89 +3,137 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050a12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>FlipCop Radar</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <div class="brand">FLIP<span>COP</span></div>
-  <div id="status" class="status disconnected">DISCONNECTED</div>
-  <button id="connectBtn" class="btn">CONNECT</button>
+<header class="top">
+  <div class="brand" id="brandTitle">FLIPCOP</div>
+  <div class="top-right">
+    <button id="linkChip" class="chip off" title="Connection">OFFLINE</button>
+    <button id="safeBtn" class="eye" title="Safe mode: hide names and MAC addresses" aria-pressed="false">◐</button>
+  </div>
 </header>
 
-<div id="alertBanner" class="alert-banner hidden">
-  <div class="alert-title">⚠ ALERT</div>
-  <div id="alertText"></div>
-</div>
-
-<nav>
-  <button data-tab="radar" class="tab active">RADAR</button>
-  <button data-tab="list" class="tab">DEVICES <span id="devCount"></span></button>
-  <button data-tab="alerts" class="tab">ALERTS <span id="alertCount"></span></button>
-  <button data-tab="rules" class="tab">RULES</button>
-</nav>
-
 <main>
-  <!-- RADAR TAB -->
-  <section id="tab-radar" class="tab-page active">
-    <div class="radar-wrap">
-      <canvas id="radar" width="360" height="360"></canvas>
+  <!-- RADAR -->
+  <section id="tab-radar" class="page active">
+    <div class="stats">
+      <div class="stat"><b id="statSeen">0</b><span>SEEN</span></div>
+      <div class="stat" id="hitTile"><b id="statHits">0</b><span>HITS</span></div>
+      <button class="stat scan-tile" id="scanTile"><b id="statScan">—</b><span id="statScanLbl">SCAN</span></button>
     </div>
-    <div class="scan-row">
-      <button id="scanBtn" class="btn primary" disabled>START SCAN</button>
-      <label class="chk"><input type="checkbox" id="stationsChk" checked> stations</label>
-      <label class="chk"><input type="checkbox" id="enrichChk" checked> get MACs</label>
-    </div>
-    <div class="stats-row">
-      <div class="stat"><span id="statAP">0</span><label>APs</label></div>
-      <div class="stat"><span id="statSTA">0</span><label>Stations</label></div>
-      <div class="stat hit"><span id="statHits">0</span><label>Hits</label></div>
-      <div class="stat"><span id="statSeen">0</span><label>Seen</label></div>
-    </div>
+    <div class="radar-wrap"><canvas id="radar" width="340" height="340"></canvas></div>
+    <p class="hint center" id="radarHint">Connect your Flipper in SETUP.</p>
   </section>
 
-  <!-- LIST TAB -->
-  <section id="tab-list" class="tab-page">
-    <ul id="devList" class="dev-list"></ul>
-    <div class="row">
-      <button id="exportBtn" class="btn">EXPORT CSV</button>
-      <button id="clearBtn" class="btn danger">CLEAR</button>
+  <!-- DEVICES -->
+  <section id="tab-devices" class="page">
+    <div class="seg" id="filterSeg">
+      <button data-f="all" class="on">ALL <i id="cntAll"></i></button>
+      <button data-f="hits">HITS <i id="cntHits"></i></button>
+      <button data-f="watch">WATCH <i id="cntWatch"></i></button>
+      <button data-f="muted">MUTED <i id="cntMuted"></i></button>
     </div>
+    <div id="devList" class="list"></div>
+    <p class="hint center" id="devEmpty">No devices yet.</p>
   </section>
 
-  <!-- ALERTS TAB -->
-  <section id="tab-alerts" class="tab-page">
-    <div class="row small">
-      <label class="chk"><input type="checkbox" id="notifChk" checked> notifications</label>
+  <!-- TIMELINE -->
+  <section id="tab-timeline" class="page">
+    <h4 class="sec">TIMELINE</h4>
+    <div id="timeline" class="timeline"></div>
+    <p class="hint center" id="tlEmpty">Hits, watched devices, scan and link events appear here.</p>
+  </section>
+
+  <!-- SETUP -->
+  <section id="tab-setup" class="page">
+    <h4 class="sec">CONNECTION</h4>
+    <div class="card">
+      <div class="l1"><span class="name">Flipper (Bluetooth)</span><span class="badge b-none" id="flipperState">OFF</span></div>
+      <p class="hint">FlipCop runs on the Flipper; this page is its live screen. On the Flipper: FlipCop › Settings › Phone link: On. On iPhone open this page in the Bluefy browser. First connection asks for the PIN shown on the Flipper.</p>
+      <div class="btns"><button id="flipperBtn" class="btn p">CONNECT FLIPPER</button></div>
+    </div>
+    <div class="card">
+      <div class="l1"><span class="name">Marauder board (USB)</span><span class="badge b-none" id="usbState">OFF</span></div>
+      <p class="hint">Drive a Marauder devboard directly over USB (Chrome/Edge on Android or desktop).</p>
+      <div class="btns"><button id="usbBtn" class="btn">CONNECT USB</button></div>
+      <div class="opts">
+        <label class="chk"><input type="checkbox" id="stationsChk" checked> stations</label>
+        <label class="chk"><input type="checkbox" id="enrichChk" checked> get MACs</label>
+        <label class="chk"><input type="checkbox" id="builtinChk" checked> built-in rules</label>
+      </div>
+    </div>
+
+    <h4 class="sec">ALERTS</h4>
+    <div class="card opts">
       <label class="chk"><input type="checkbox" id="soundChk" checked> sound</label>
+      <label class="chk"><input type="checkbox" id="notifChk" checked> notifications</label>
       <label class="chk"><input type="checkbox" id="vibroChk" checked> vibration</label>
     </div>
-    <ul id="alertLog" class="alert-log"></ul>
-  </section>
 
-  <!-- RULES TAB -->
-  <section id="tab-rules" class="tab-page">
-    <p class="hint">One rule per line. Prefix <code>OUI:</code> for MAC prefix (aa:bb:cc), <code>SSID:</code> for name substring (case-insensitive), then <code>=Label</code>. Built-in rules cover Flock ALPR, fleet LTE routers, Motorola public-safety gear and more.</p>
-    <textarea id="rulesBox" spellcheck="false" placeholder="OUI:aa:bb:cc=My rule&#10;SSID:mykeyword=My rule"></textarea>
-    <div class="row small">
-      <label class="chk"><input type="checkbox" id="builtinChk" checked> built-in rules</label>
-      <button id="saveRulesBtn" class="btn">SAVE RULES</button>
+    <h4 class="sec">DATA</h4>
+    <div class="card">
+      <div class="btns">
+        <button id="exportBtn" class="btn">EXPORT CSV</button>
+        <button id="clearBtn" class="btn">CLEAR</button>
+      </div>
+      <p class="hint">Safe mode (◐) hides network names and the last half of MAC addresses on screen. CSV export keeps full data.</p>
     </div>
-    <details>
-      <summary>Built-in rules</summary>
-      <ul id="builtinList" class="builtin-list"></ul>
-    </details>
+
+    <h4 class="sec">RULES</h4>
+    <div class="card" id="rulesFlipperNote" hidden>
+      <p class="hint">Rules, watch and mute lists live on the Flipper (<code>rules.txt</code>, <code>watch.txt</code>, <code>mute.txt</code>). Watch and mute from the device cards.</p>
+    </div>
+    <div class="card" id="rulesUsb">
+      <p class="hint">One rule per line: <code>OUI:aa:bb:cc=Label</code> or <code>SSID:keyword=Label</code>.</p>
+      <textarea id="rulesBox" spellcheck="false" placeholder="OUI:aa:bb:cc=My rule&#10;SSID:mykeyword=My rule"></textarea>
+      <div class="btns"><button id="saveRulesBtn" class="btn">SAVE RULES</button></div>
+      <details>
+        <summary>Built-in rules</summary>
+        <ul id="builtinList" class="builtin-list"></ul>
+      </details>
+    </div>
+
+    <p class="foot">Passive observation of public wireless broadcasts. A match is a clue, not proof; distances are rough estimates from signal strength. Know and follow your local laws. Independent project, not affiliated with any detector maker or with Marauder.</p>
   </section>
 </main>
 
-<footer>
-  Passive observation of public wireless broadcasts. A match is a clue, not proof.
-  Know and follow your local laws. Not affiliated with S0PHIA/DetecX or Marauder.
-</footer>
+<div id="alertCard" class="alert" hidden>
+  <button class="x" id="alertClose" aria-label="Dismiss">✕</button>
+  <div class="k" id="alertKicker">⚠ WATCH RULE MATCH</div>
+  <div class="t" id="alertTitle"></div>
+  <div class="m" id="alertMeta"></div>
+  <div class="btns"><button class="btn p" id="alertDetails">DETAILS</button><button class="btn" id="alertMute">MUTE</button></div>
+</div>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-body">
+    <div class="l1"><span class="name big" id="shName"></span><span class="badge" id="shBadge"></span></div>
+    <dl id="shRows" class="rows"></dl>
+    <div class="btns">
+      <button class="btn" id="shWatch">WATCH</button>
+      <button class="btn" id="shMute">MUTE</button>
+      <button class="btn" id="shClose">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<nav class="tabs">
+  <button data-tab="radar" class="tab on"><i>◎</i>RADAR</button>
+  <button data-tab="devices" class="tab"><i>☰</i>DEVICES</button>
+  <button data-tab="timeline" class="tab"><i>⌇</i>TIMELINE</button>
+  <button data-tab="setup" class="tab"><i>⚙</i>SETUP</button>
+</nav>
 
 <script src="rules.js"></script>
+<script src="phone_link.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

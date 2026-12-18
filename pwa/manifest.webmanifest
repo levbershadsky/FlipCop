@@ -1,11 +1,11 @@
 {
   "name": "FlipCop Radar",
   "short_name": "FlipCop",
-  "description": "Passive Wi-Fi awareness radar. Police/fleet equipment watch rules with alerts, via ESP32 Marauder.",
+  "description": "Passive Wi-Fi awareness radar. Police/fleet equipment watch rules with alerts, with a Flipper Zero or an ESP32 Marauder board.",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#050807",
-  "theme_color": "#050807",
+  "background_color": "#050a12",
+  "theme_color": "#050a12",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }

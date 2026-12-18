@@ -27,7 +27,8 @@ const sandbox = {
         fillRect() {}, moveTo() {}, lineTo() {}, fillStyle: "", strokeStyle: "",
         globalAlpha: 1, lineWidth: 1,
       }),
-      width: 360, height: 360,
+      width: 360, height: 360, hidden: false, className: "", dataset: {},
+      closest: () => null,
     });
     const els = new Map();
     return {
@@ -46,6 +47,7 @@ const sandbox = {
 sandbox.window = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync("pwa/rules.js", "utf8"), sandbox);
+vm.runInContext(fs.readFileSync("pwa/phone_link.js", "utf8"), sandbox);
 vm.runInContext(fs.readFileSync("pwa/app.js", "utf8"), sandbox);
 
 const run = expr => vm.runInContext(expr, sandbox);
@@ -203,6 +205,36 @@ check("alert cooldown holds", run("S.alerts.length") === run("window.__before"))
 
 // --- CSV rows produced ---
 check("csv rows logged", run("S.csvRows.length") > 0);
+
+// --- Flipper mode: records from the phone link drive the same UI state ---
+run(`
+  onFlipperState("linked");
+  for (const l of [
+    "H,1,Flip", "S,scanning,3,1",
+    "D,0,A,,-50,6,0,,HomeNet,,,WPA2",
+    "D,1,S,aa:bb:cc:dd:ee:01,,,0,,HomeNet,,,",
+    "D,2,A,,-60,11,4,,FLOCK-1,Flock ALPR,,",
+    "A,2,Flock ALPR: FLOCK-1",
+  ]) onFlipperMessage(PhoneLink.parseLine(l));
+`);
+check("flipper mode active", run("mode") === "flipper");
+check("flipper devices shown", run("currentDevices().length") === 3);
+check("flipper alert -> alert card", run(`document.getElementById("alertCard").hidden`) === false);
+check("flipper alert -> timeline HIT", run(`TL.some(e => e.kind === "hit" && e.text.includes("Flock ALPR"))`));
+check("flipper link -> timeline", run(`TL.some(e => e.kind === "link")`));
+check("flipper scan state", run("scanInfo().value") === "LIVE");
+check("distance estimate (Wi-Fi)", run(`distLabel(-45, "AP")`) === "<5 m" && run(`distLabel(-71, "AP")`) === "~10 m" &&
+  run(`distLabel(-85, "STA")`) === "~30 m" && run(`distLabel(-110, "AP")`) === "100 m+" && run(`distLabel(-128, "AP")`) === "");
+check("distance estimate (BLE)", run(`distLabel(-79, "BLE")`) === "~5 m" && run(`distLabel(-89, "BLE")`) === "~15 m");
+check("safe mode timeline hides names", run(`TL.find(e => e.kind === "hit").safeText`) === "HIT Flock ALPR · -60 dBm");
+check("safe mode masks MAC + SSID", run(`settings.safe = true; [maskMac("aa:bb:cc:dd:ee:ff"), maskSsid("HomeNet")].join("|")`) === "aa:bb:cc:••:••:••|Ho•••••");
+run("settings.safe = false;");
+check("badge for hit", run(`badgeOf(F.model.devices.get(2)).text`) === "HIGH · FLOCK ALPR");
+run(`window.__sent = []; F.transport = { send: l => { window.__sent.push(l); return Promise.resolve(); } }; F.state = "linked";
+     actToggle(F.model.devices.get(0), true); actScan();`);
+check("watch + scan commands sent", run("window.__sent.join('|')") === "W,0|SCAN,0");
+run(`onFlipperMessage(PhoneLink.parseLine("C"))`);
+check("flipper clear", run("currentDevices().length") === 0);
 
 console.log("\n" + (fails ? `${fails} FAILURES` : "ALL TESTS PASSED"));
 process.exit(fails ? 1 : 0);
