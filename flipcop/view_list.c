@@ -14,6 +14,7 @@ typedef struct {
     size_t order_count;
     size_t selected;
     size_t top; // first visible row
+    uint8_t sel_slot; // db slot of the selected device (identity, survives re-sorts)
 } ListModel;
 
 struct ListView {
@@ -38,12 +39,9 @@ static void list_draw_cb(Canvas* canvas, void* _model) {
 
     furi_mutex_acquire(app->db_mutex, FuriWaitForever);
     devdb_build_display_order(&app->db, model->order, &model->order_count);
-    // clamp selection, keep it inside a scrolling window
-    if(model->order_count == 0) {
-        model->selected = 0;
-    } else if(model->selected >= model->order_count) {
-        model->selected = model->order_count - 1;
-    }
+    // follow the selected device through re-sorts, keep it inside the scrolling window
+    model->selected = devdb_sync_selection(
+        model->order, model->order_count, &model->sel_slot, model->selected);
     if(model->selected < model->top) model->top = model->selected;
     if(model->selected >= model->top + LIST_VISIBLE) model->top = model->selected - LIST_VISIBLE + 1;
 
@@ -129,14 +127,24 @@ static bool list_input_cb(InputEvent* event, void* ctx) {
         with_view_model(
             app->list_view->view,
             ListModel * model,
-            { if(model->selected > 0) model->selected--; },
+            {
+                if(model->selected > 0) {
+                    model->selected--;
+                    model->sel_slot = model->order[model->selected];
+                }
+            },
             true);
         return true;
     case InputKeyDown:
         with_view_model(
             app->list_view->view,
             ListModel * model,
-            { model->selected++; },
+            {
+                if(model->selected + 1 < model->order_count) {
+                    model->selected++;
+                    model->sel_slot = model->order[model->selected];
+                }
+            },
             true);
         return true;
     case InputKeyOk:
@@ -159,6 +167,7 @@ ListView* list_view_alloc(FlipCopApp* app) {
             model->order_count = 0;
             model->selected = 0;
             model->top = 0;
+            model->sel_slot = DEVDB_NO_SLOT;
         },
         false);
     view_set_draw_callback(list->view, list_draw_cb);
@@ -190,6 +199,6 @@ void list_view_timer_stop(ListView* list) {
 size_t list_view_get_selection(ListView* list) {
     size_t sel = 0;
     with_view_model(
-        list->view, ListModel * model, { sel = model->selected; }, false);
+        list->view, ListModel * model, { sel = model->sel_slot; }, false);
     return sel;
 }

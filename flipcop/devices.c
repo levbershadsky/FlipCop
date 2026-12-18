@@ -301,3 +301,18 @@ void devdb_build_display_order(DevDB* db, uint8_t* order, size_t* order_count) {
     }
     *order_count = n;
 }
+
+size_t devdb_sync_selection(const uint8_t* order, size_t n, uint8_t* slot, size_t fallback) {
+    if(n == 0) {
+        *slot = DEVDB_NO_SLOT;
+        return 0;
+    }
+    if(*slot != DEVDB_NO_SLOT) {
+        for(size_t i = 0; i < n; i++) {
+            if(order[i] == *slot) return i;
+        }
+    }
+    if(fallback >= n) fallback = n - 1;
+    *slot = order[fallback];
+    return fallback;
+}

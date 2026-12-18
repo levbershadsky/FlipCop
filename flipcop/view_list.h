@@ -15,4 +15,5 @@ void list_view_free(ListView* list);
 View* list_view_get_view(ListView* list);
 void list_view_timer_start(ListView* list);
 void list_view_timer_stop(ListView* list);
+// db slot of the selected device (DEVDB_NO_SLOT if none), stable across re-sorts.
 size_t list_view_get_selection(ListView* list);

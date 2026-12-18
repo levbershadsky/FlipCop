@@ -100,4 +100,12 @@ void devdb_enrich_ap(
 uint8_t devdb_reevaluate(DeviceRec* rec, const struct Rules* rules);
 
 // Sort helper: builds an index array ordered by (rule hit desc, watched desc, rssi desc)
+#define DEVDB_NO_SLOT 0xFF
+
+// The display order re-sorts constantly (RSSI, hits, watch state). Views track the
+// selected *device* by its db slot (stable: slots are reused, never moved) and call
+// this after each rebuild to get its current position. If the slot is gone, falls
+// back to `fallback` (clamped) and adopts the device found there.
+size_t devdb_sync_selection(const uint8_t* order, size_t n, uint8_t* slot, size_t fallback);
+
 void devdb_build_display_order(DevDB* db, uint8_t* order, size_t* order_count);

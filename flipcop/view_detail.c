@@ -10,6 +10,7 @@ typedef struct {
     uint8_t order[256];
     size_t order_count;
     size_t selected;
+    uint8_t sel_slot; // db slot of the shown device (identity, survives re-sorts)
 } DetailModel;
 
 struct DetailView {
@@ -49,8 +50,9 @@ static void detail_draw_cb(Canvas* canvas, void* _model) {
         canvas_draw_str_aligned(canvas, 64, 44, AlignCenter, AlignCenter, "Start a scan first");
         return;
     }
-    if(model->selected >= model->order_count) model->selected = model->order_count - 1;
-    DeviceRec* rec = &app->db.items[model->order[model->selected]];
+    model->selected = devdb_sync_selection(
+        model->order, model->order_count, &model->sel_slot, model->selected);
+    DeviceRec* rec = &app->db.items[model->sel_slot];
 
     char mac[18] = "";
     if(rec->mac_known) {
@@ -89,6 +91,9 @@ static void detail_draw_cb(Canvas* canvas, void* _model) {
     draw_fit(canvas, 1, 20, line, 126);
     canvas_set_color(canvas, ColorBlack);
 
+    // Info lines stack from here, skipping any that are empty (no blank gaps)
+    uint8_t y = 30;
+
     // ---- MAC (stations already show it as the title) ----
     if(rec->type == DevTypeStation) {
         if(rec->brand[0]) snprintf(line, sizeof(line), "Vendor %s", rec->brand);
@@ -96,7 +101,10 @@ static void detail_draw_cb(Canvas* canvas, void* _model) {
     } else {
         snprintf(line, sizeof(line), "MAC %s", rec->mac_known ? mac : "pending lookup");
     }
-    draw_fit(canvas, 0, 30, line, 128);
+    if(line[0]) {
+        draw_fit(canvas, 0, y, line, 128);
+        y += 9;
+    }
 
     // ---- Signal / channel / security ----
     int n = rec->rssi <= -128 ? snprintf(line, sizeof(line), "Signal n/a") :
@@ -105,7 +113,8 @@ static void detail_draw_cb(Canvas* canvas, void* _model) {
         n += snprintf(line + n, sizeof(line) - n, "  ch %u", rec->channel);
     if(rec->security[0] && n > 0 && (size_t)n < sizeof(line))
         snprintf(line + n, sizeof(line) - n, "  %s", rec->security);
-    draw_fit(canvas, 0, 39, line, 128);
+    draw_fit(canvas, 0, y, line, 128);
+    y += 9;
 
     // ---- Timing ----
     uint32_t now = furi_get_tick();
@@ -113,7 +122,7 @@ static void detail_draw_cb(Canvas* canvas, void* _model) {
     format_age(last_buf, sizeof(last_buf), now - rec->last_seen);
     format_age(first_buf, sizeof(first_buf), now - rec->first_seen);
     snprintf(line, sizeof(line), "Seen %s ago, first %s ago", last_buf, first_buf);
-    draw_fit(canvas, 0, 48, line, 128);
+    draw_fit(canvas, 0, y, line, 128);
 
     bool muted = rec->muted, watched = rec->watched;
     furi_mutex_release(app->db_mutex);
@@ -131,14 +140,24 @@ static bool detail_input_cb(InputEvent* event, void* ctx) {
         with_view_model(
             app->detail_view->view,
             DetailModel * model,
-            { if(model->selected > 0) model->selected--; },
+            {
+                if(model->selected > 0) {
+                    model->selected--;
+                    model->sel_slot = model->order[model->selected];
+                }
+            },
             true);
         return true;
     case InputKeyDown:
         with_view_model(
             app->detail_view->view,
             DetailModel * model,
-            { model->selected++; },
+            {
+                if(model->selected + 1 < model->order_count) {
+                    model->selected++;
+                    model->sel_slot = model->order[model->selected];
+                }
+            },
             true);
         return true;
     case InputKeyOk:
@@ -163,6 +182,7 @@ DetailView* detail_view_alloc(FlipCopApp* app) {
             model->app = app;
             model->order_count = 0;
             model->selected = 0;
+            model->sel_slot = DEVDB_NO_SLOT;
         },
         false);
     view_set_draw_callback(detail->view, detail_draw_cb);
@@ -180,33 +200,37 @@ View* detail_view_get_view(DetailView* detail) {
     return detail->view;
 }
 
-void detail_view_set_selection(DetailView* detail, size_t selection) {
+void detail_view_set_selection(DetailView* detail, size_t slot) {
     with_view_model(
         detail->view,
         DetailModel * model,
-        { model->selected = selection; },
+        {
+            model->sel_slot = (uint8_t)slot;
+            model->selected = 0;
+        },
         true);
 }
 
 static void detail_apply_toggle(DetailView* detail, bool watch) {
+    // Act on the device shown (its slot), never on a list position: the order
+    // re-sorts underneath, e.g. watching a device moves it to the top.
     FlipCopApp* app;
-    size_t sel;
-    size_t order_count;
-    uint8_t order[256];
+    uint8_t slot;
     with_view_model(
         detail->view,
         DetailModel * model,
         {
             app = model->app;
-            sel = model->selected;
-            order_count = model->order_count;
-            memcpy(order, model->order, sizeof(order));
+            slot = model->sel_slot;
         },
         false);
-    if(sel >= order_count) return;
 
     furi_mutex_acquire(app->db_mutex, FuriWaitForever);
-    DeviceRec* rec = &app->db.items[order[sel]];
+    if(slot == DEVDB_NO_SLOT || slot >= app->db.count) {
+        furi_mutex_release(app->db_mutex);
+        return;
+    }
+    DeviceRec* rec = &app->db.items[slot];
     char key[40];
     if(rec->mac_known) {
         snprintf(
