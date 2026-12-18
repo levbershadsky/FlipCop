@@ -87,18 +87,36 @@ static uint8_t blip_radius_frac(const DeviceRec* rec) {
     return (uint8_t)(38 + ((-90 - rssi) * 192) / 60);
 }
 
+// 5x3 solid triangle glyph whose base sits on row y (hint arrows; SDK has no icons)
+static void draw_arrow(Canvas* canvas, int x, int y, bool up) {
+    for(int r = 0; r < 3; r++) {
+        int row = up ? y - 2 + r : y - r;
+        canvas_draw_line(canvas, x + 2 - r, row, x + 2 + r, row);
+    }
+}
+
+// Copy the longest prefix of src that fits width px, breaking at a space when possible.
+static size_t fit_prefix(Canvas* canvas, const char* src, char* out, size_t out_len, uint8_t width) {
+    size_t n = 0, last_space = 0;
+    while(src[n] && n < out_len - 1) {
+        out[n] = src[n];
+        out[n + 1] = '\0';
+        if(canvas_string_width(canvas, out) > width) break;
+        if(src[n] == ' ') last_space = n;
+        n++;
+    }
+    if(src[n] && last_space > 0) n = last_space + 1; // wrap at word boundary
+    out[n] = '\0';
+    return n;
+}
+
 static void radar_draw_cb(Canvas* canvas, void* _model) {
     RadarModel* model = _model;
     FlipCopApp* app = model->app;
     canvas_clear(canvas);
 
-    // ---- Header ----
-    canvas_set_font(canvas, FontPrimary);
-    canvas_draw_str(canvas, 0, 8, "FLIPCOP");
-    canvas_set_font(canvas, FontSecondary);
-
-    // ---- Radar scope ----
-    const uint8_t cx = 46, cy = 38, R = 26;
+    // ---- Radar scope: full height on the left ----
+    const uint8_t cx = 31, cy = 32, R = 30;
     canvas_draw_circle(canvas, cx, cy, R);
     canvas_draw_circle(canvas, cx, cy, R / 2);
     canvas_draw_line(canvas, cx - R, cy, cx + R, cy);
@@ -152,45 +170,65 @@ static void radar_draw_cb(Canvas* canvas, void* _model) {
     // Center dot
     canvas_draw_dot(canvas, cx, cy);
 
-    // ---- Right panel: alert / status ----
-    canvas_set_font(canvas, FontSecondary);
+    // ---- Right panel (x 66..127) ----
+    const uint8_t px = 66;
+    char buf[24];
     if(now < model->alert_until && model->alert[0]) {
-        // Alert banner area
-        canvas_draw_rbox(canvas, 76, 12, 51, 40, 2);
+        // Alert takes over the panel above the hints
+        canvas_draw_rbox(canvas, px - 1, 0, 128 - px + 1, 47, 2);
         canvas_set_color(canvas, ColorWhite);
         canvas_set_font(canvas, FontPrimary);
-        canvas_draw_str_aligned(canvas, 101, 15, AlignCenter, AlignTop, "ALERT");
+        canvas_draw_str_aligned(canvas, 96, 2, AlignCenter, AlignTop, "ALERT");
         canvas_set_font(canvas, FontSecondary);
-        // wrap alert text into 3 lines of 8 chars
-        char line[9];
         const char* p = model->alert;
-        for(int li = 0; li < 3; li++) {
-            size_t len = strlen(p);
-            size_t take = len > 8 ? 8 : len;
-            if(take == 0) break;
-            strncpy(line, p, take);
-            line[take] = '\0';
-            canvas_draw_str(canvas, 78, 30 + li * 8, line);
-            p += take;
+        char line[24];
+        for(int li = 0; li < 3 && *p; li++) {
+            size_t used = fit_prefix(canvas, p, line, sizeof(line), 128 - px - 3);
+            if(used == 0) break;
+            canvas_draw_str(canvas, px + 1, 22 + li * 9, line);
+            p += used;
         }
         canvas_set_color(canvas, ColorBlack);
-        canvas_set_font(canvas, FontSecondary);
     } else {
-        canvas_draw_str(canvas, 76, 18, !app->serial_ok ? "NO UART" :
-                                       model->scan_active ? "SCANNING" : "PAUSED");
-        char buf[20];
-        snprintf(buf, sizeof(buf), "Seen:%lu", (unsigned long)seen);
-        canvas_draw_str(canvas, 76, 28, buf);
-        snprintf(buf, sizeof(buf), "Hits:%lu", (unsigned long)hits);
-        canvas_draw_str(canvas, 76, 38, buf);
+        const char* status = !app->serial_ok    ? "NO UART" :
+                             model->scan_active ? "SCANNING" :
+                             app->scan_running  ? "STARTING" :
+                                                  "PAUSED";
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str(canvas, px, 9, status);
+        canvas_draw_line(canvas, px, 12, 127, 12);
+
+        canvas_set_font(canvas, FontSecondary);
+        canvas_draw_str(canvas, px, 23, "Seen");
+        snprintf(buf, sizeof(buf), "%lu", (unsigned long)seen);
+        canvas_draw_str_aligned(canvas, 127, 23, AlignRight, AlignBottom, buf);
+
+        // Hits row inverts once anything matches, so it reads at a glance
+        if(hits > 0) {
+            canvas_draw_box(canvas, px - 1, 25, 128 - px + 1, 10);
+            canvas_set_color(canvas, ColorWhite);
+        }
+        canvas_draw_str(canvas, px, 33, "Hits");
+        snprintf(buf, sizeof(buf), "%lu", (unsigned long)hits);
+        canvas_draw_str_aligned(canvas, 126, 33, AlignRight, AlignBottom, buf);
+        canvas_set_color(canvas, ColorBlack);
+
         if(ble > 0) {
-            snprintf(buf, sizeof(buf), "BT:%lu", (unsigned long)ble);
-            canvas_draw_str(canvas, 76, 48, buf);
+            canvas_draw_str(canvas, px, 43, "BLE");
+            snprintf(buf, sizeof(buf), "%lu", (unsigned long)ble);
+            canvas_draw_str_aligned(canvas, 127, 43, AlignRight, AlignBottom, buf);
         }
     }
 
-    // ---- Bottom hint ----
-    canvas_draw_str(canvas, 0, 63, "OK:menu Up:scan Dn:list");
+    // ---- Key hints ----
+    canvas_set_font(canvas, FontSecondary);
+    draw_arrow(canvas, px, 52, true);
+    canvas_draw_str(canvas, px + 7, 54, app->scan_running ? "stop" : "scan");
+    draw_arrow(canvas, px + 33, 52, false);
+    canvas_draw_str(canvas, px + 40, 54, "list");
+    canvas_draw_rframe(canvas, px, 56, 13, 8, 2);
+    canvas_draw_str(canvas, px + 2, 63, "ok");
+    canvas_draw_str(canvas, px + 16, 63, "menu");
 }
 
 static void radar_timer_cb(void* ctx) {
@@ -210,10 +248,10 @@ static void radar_timer_cb(void* ctx) {
     }
     furi_mutex_release(app->db_mutex);
 
-    if(app->flags & AppFlagScanState) {
-        model->scan_active = app->marauder.scan_active;
-        app->flags &= ~AppFlagScanState;
-    }
+    // Sync every tick: Marauder confirms "Starting..." asynchronously on the UART
+    // worker, after the flag was already consumed, so flag-gated sync went stale.
+    model->scan_active = app->marauder.scan_active;
+    app->flags &= ~AppFlagScanState;
 
     view_commit_model(radar->view, true);
 }

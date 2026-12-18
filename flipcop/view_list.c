@@ -5,7 +5,7 @@
 #include <gui/elements.h>
 #include <stdio.h>
 
-#define LIST_VISIBLE 5
+#define LIST_VISIBLE 4
 #define LIST_REFRESH_MS 500
 
 typedef struct {
@@ -13,6 +13,7 @@ typedef struct {
     uint8_t order[256];
     size_t order_count;
     size_t selected;
+    size_t top; // first visible row
 } ListModel;
 
 struct ListView {
@@ -33,70 +34,85 @@ static void list_draw_cb(Canvas* canvas, void* _model) {
     ListModel* model = _model;
     FlipCopApp* app = model->app;
     canvas_clear(canvas);
+    canvas_set_font(canvas, FontSecondary);
 
     furi_mutex_acquire(app->db_mutex, FuriWaitForever);
     devdb_build_display_order(&app->db, model->order, &model->order_count);
-    // clamp selection
+    // clamp selection, keep it inside a scrolling window
     if(model->order_count == 0) {
         model->selected = 0;
     } else if(model->selected >= model->order_count) {
         model->selected = model->order_count - 1;
     }
-    char rows[LIST_VISIBLE][64];
+    if(model->selected < model->top) model->top = model->selected;
+    if(model->selected >= model->top + LIST_VISIBLE) model->top = model->selected - LIST_VISIBLE + 1;
+
+    uint32_t hits = 0;
+    for(size_t i = 0; i < app->db.count; i++) {
+        if(app->db.items[i].rule_id != 0) hits++;
+    }
+
+    // ---- Header ----
+    char header[32];
+    snprintf(header, sizeof(header), "Devices: %lu", (unsigned long)model->order_count);
+    canvas_draw_str(canvas, 0, 8, header);
+    if(hits > 0) {
+        snprintf(header, sizeof(header), "%lu hit%s", (unsigned long)hits, hits == 1 ? "" : "s");
+        canvas_draw_str_aligned(canvas, 127, 8, AlignRight, AlignBottom, header);
+    }
+    canvas_draw_line(canvas, 0, 10, 127, 10);
+
+    if(model->order_count == 0) {
+        furi_mutex_release(app->db_mutex);
+        canvas_draw_str_aligned(canvas, 64, 30, AlignCenter, AlignCenter, "Nothing seen yet");
+        return;
+    }
+
+    // ---- Rows ----
+    const uint8_t right = model->order_count > LIST_VISIBLE ? 122 : 126;
     for(size_t r = 0; r < LIST_VISIBLE; r++) {
-        rows[r][0] = '\0';
-        size_t idx = model->selected / LIST_VISIBLE * LIST_VISIBLE + r;
-        if(idx >= model->order_count) continue;
+        size_t idx = model->top + r;
+        if(idx >= model->order_count) break;
         const DeviceRec* rec = &app->db.items[model->order[idx]];
-        char name[24];
+        uint8_t y = 20 + r * 10; // baseline; row box spans y-8..y+1
+
+        char name[DEV_SSID_MAX + 1];
         if(rec->type == DevTypeStation && rec->mac_known) {
             snprintf(
-                name,
-                sizeof(name),
-                "%02x:%02x:%02x:%02x:%02x:%02x",
-                rec->mac[0],
-                rec->mac[1],
-                rec->mac[2],
-                rec->mac[3],
-                rec->mac[4],
-                rec->mac[5]);
+                name, sizeof(name), "%02x:%02x:%02x:%02x:%02x:%02x",
+                rec->mac[0], rec->mac[1], rec->mac[2], rec->mac[3], rec->mac[4], rec->mac[5]);
         } else {
-            strncpy(name, rec->ssid, sizeof(name) - 1);
+            strncpy(name, rec->ssid[0] ? rec->ssid : "(hidden)", sizeof(name) - 1);
             name[sizeof(name) - 1] = '\0';
         }
-        // truncate to fit ~15 chars after flag and rssi
-        if(strlen(name) > 15) {
-            name[15] = '\0';
+        char rssi[8];
+        if(rec->rssi <= -128) {
+            strcpy(rssi, "--");
+        } else {
+            snprintf(rssi, sizeof(rssi), "%d", rec->rssi);
         }
-        int rssi = rec->rssi <= -128 ? 0 : rec->rssi;
-        snprintf(rows[r], sizeof(rows[r]), "%s %-15s%4d", type_char(rec), name, rssi);
+
+        bool sel = idx == model->selected;
+        if(sel) {
+            canvas_draw_box(canvas, 0, y - 8, right + 1, 10);
+            canvas_set_color(canvas, ColorWhite);
+        }
+        canvas_draw_str(canvas, 1, y, type_char(rec));
+        // name gets whatever width the rssi column leaves
+        uint8_t name_w = right - 8 - canvas_string_width(canvas, rssi) - 3;
+        FuriString* fs = furi_string_alloc_set(name);
+        elements_string_fit_width(canvas, fs, name_w);
+        canvas_draw_str(canvas, 8, y, furi_string_get_cstr(fs));
+        furi_string_free(fs);
+        canvas_draw_str_aligned(canvas, right - 1, y, AlignRight, AlignBottom, rssi);
+        canvas_set_color(canvas, ColorBlack);
     }
     furi_mutex_release(app->db_mutex);
 
-    canvas_set_font(canvas, FontSecondary);
-    // header
-    char header[40];
-    snprintf(header, sizeof(header), "Devices %lu", (unsigned long)model->order_count);
-    canvas_draw_str(canvas, 0, 8, header);
-
-    for(size_t r = 0; r < LIST_VISIBLE; r++) {
-        uint8_t y = 12 + r * 10;
-        size_t idx = model->selected / LIST_VISIBLE * LIST_VISIBLE + r;
-        if(idx >= model->order_count) break;
-        if(idx == model->selected) {
-            canvas_draw_box(canvas, 0, y - 8, 128, 10);
-            canvas_set_color(canvas, ColorWhite);
-            canvas_draw_str(canvas, 1, y, rows[r]);
-            canvas_set_color(canvas, ColorBlack);
-        } else {
-            canvas_draw_str(canvas, 1, y, rows[r]);
-        }
-    }
     if(model->order_count > LIST_VISIBLE) {
-        elements_scrollbar_pos(
-            canvas, 126, 12, 52, model->selected, model->order_count);
+        elements_scrollbar_pos(canvas, 126, 12, 40, model->selected, model->order_count);
     }
-    canvas_draw_str(canvas, 0, 63, "OK:details  Back:radar");
+    elements_button_center(canvas, "Details");
 }
 
 static void list_timer_cb(void* ctx) {
@@ -142,6 +158,7 @@ ListView* list_view_alloc(FlipCopApp* app) {
             model->app = app;
             model->order_count = 0;
             model->selected = 0;
+            model->top = 0;
         },
         false);
     view_set_draw_callback(list->view, list_draw_cb);

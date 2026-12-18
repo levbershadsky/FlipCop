@@ -168,7 +168,9 @@ static void scene_menu_on_enter(void* ctx) {
     submenu_add_item(app->submenu, "Settings", 4, menu_settings_cb, app);
     submenu_add_item(app->submenu, "About", 5, menu_about_cb, app);
     submenu_add_item(app->submenu, "Exit", 6, menu_exit_cb, app);
-    submenu_set_selected_item(app->submenu, 0);
+    // Restore the last highlighted item; resetting to the top made Up wrap to Exit
+    submenu_set_selected_item(
+        app->submenu, scene_manager_get_scene_state(app->scene_manager, FlipCopSceneMenu));
     view_dispatcher_switch_to_view(app->view_dispatcher, FlipCopViewMenu);
 }
 
@@ -230,6 +232,8 @@ static bool scene_menu_on_event(void* ctx, SceneManagerEvent event) {
 
 static void scene_menu_on_exit(void* ctx) {
     FlipCopApp* app = ctx;
+    scene_manager_set_scene_state(
+        app->scene_manager, FlipCopSceneMenu, submenu_get_selected_item(app->submenu));
     submenu_reset(app->submenu);
     UNUSED(app);
 }
@@ -433,7 +437,7 @@ static void settings_scan_change(VariableItem* item) {
     FlipCopApp* app = variable_item_get_context(item);
     uint8_t idx = variable_item_get_current_value_index(item);
     app->settings.scan_mode = idx;
-    variable_item_set_current_value_text(item, idx == 0 ? "AP only" : "AP+Stations");
+    variable_item_set_current_value_text(item, idx == 0 ? "AP only" : "AP+STA");
     settings_apply_scan(app);
 }
 
@@ -446,7 +450,7 @@ static void settings_alert_change(VariableItem* item) {
         idx == 0 ? "Off" :
         idx == 1 ? "Vibro" :
         idx == 2 ? "Sound" :
-                   "Vib+Sound");
+                   "Vib+Snd");
 }
 
 static void settings_csv_change(VariableItem* item) {
@@ -510,7 +514,7 @@ static void scene_settings_on_enter(void* ctx) {
     item = variable_item_list_add(app->var_list, "Scan", 2, settings_scan_change, app);
     variable_item_set_current_value_index(item, app->settings.scan_mode);
     variable_item_set_current_value_text(
-        item, app->settings.scan_mode == 0 ? "AP only" : "AP+Stations");
+        item, app->settings.scan_mode == 0 ? "AP only" : "AP+STA");
 
     item = variable_item_list_add(app->var_list, "Alerts", 4, settings_alert_change, app);
     variable_item_set_current_value_index(item, app->settings.alert_mode);
@@ -519,13 +523,13 @@ static void scene_settings_on_enter(void* ctx) {
         app->settings.alert_mode == 0 ? "Off" :
         app->settings.alert_mode == 1 ? "Vibro" :
         app->settings.alert_mode == 2 ? "Sound" :
-                                        "Vib+Sound");
+                                        "Vib+Snd");
 
     item = variable_item_list_add(app->var_list, "CSV log", 2, settings_csv_change, app);
     variable_item_set_current_value_index(item, app->settings.csv_log ? 1 : 0);
     variable_item_set_current_value_text(item, app->settings.csv_log ? "On" : "Off");
 
-    item = variable_item_list_add(app->var_list, "Get MACs", 2, settings_enrich_change, app);
+    item = variable_item_list_add(app->var_list, "MAC lookup", 2, settings_enrich_change, app);
     variable_item_set_current_value_index(item, app->settings.enrich ? 1 : 0);
     variable_item_set_current_value_text(item, app->settings.enrich ? "On" : "Off");
 
@@ -569,12 +573,38 @@ static void scene_settings_on_exit(void* ctx) {
 // ---------------------------------------------------------------------------
 // Scene: About
 
+// Insert line breaks at spaces so no line exceeds `cols` characters: the text-scroll
+// widget otherwise wraps mid-word. FontSecondary is ~5px/char, the widget ~124px wide.
+static void wrap_words(FuriString* out, const char* text, size_t cols) {
+    size_t col = 0;
+    while(*text) {
+        if(*text == '\n') {
+            furi_string_push_back(out, *text++);
+            col = 0;
+            continue;
+        }
+        size_t wlen = strcspn(text, " \n");
+        if(col > 0 && col + 1 + wlen > cols) {
+            furi_string_push_back(out, '\n');
+            col = 0;
+        } else if(col > 0) {
+            furi_string_push_back(out, ' ');
+            col++;
+        }
+        for(size_t i = 0; i < wlen; i++) furi_string_push_back(out, text[i]);
+        col += wlen;
+        text += wlen;
+        while(*text == ' ') text++;
+    }
+}
+
 static void scene_about_on_enter(void* ctx) {
     FlipCopApp* app = ctx;
     widget_reset(app->about_widget);
-    widget_add_text_scroll_element(
-        app->about_widget, 0, 0, 128, 64,
-        "FlipCop v1.1\nPassive Wi-Fi awareness radar for Flipper Zero + Marauder devboard.\n\n"
+    FuriString* text = furi_string_alloc_set("\e#FlipCop v1.1\n");
+    wrap_words(
+        text,
+        "Passive Wi-Fi awareness radar for Flipper Zero + Marauder devboard.\n\n"
         "Observes public Wi-Fi broadcasts (SSIDs, MACs, signal). Matches police/fleet "
         "equipment signatures (Flock ALPR, Axon/body-cam and fleet-radio vendor OUIs, "
         "speed-enforcement and gunshot-detection gear) and your "
@@ -583,7 +613,10 @@ static void scene_about_on_enter(void* ctx) {
         "(Blue++ or a scanning fork); this build shows BLE scan: N/A otherwise.\n\n"
         "Commands used: stopscan, clearlist -a, sniffbeacon, scanall, list -a, list -c, info -a\n\n"
         "A match is a clue, not proof. Observe responsibly and follow local law. "
-        "Original app - not affiliated with S0PHIA/DetecX or Marauder.");
+        "Original app - not affiliated with S0PHIA/DetecX or Marauder.",
+        23);
+    widget_add_text_scroll_element(app->about_widget, 0, 0, 128, 64, furi_string_get_cstr(text));
+    furi_string_free(text);
     view_dispatcher_switch_to_view(app->view_dispatcher, FlipCopViewAbout);
 }
 
@@ -653,6 +686,11 @@ static bool flipcop_custom_callback(void* ctx, uint32_t event) {
     return scene_manager_handle_custom_event(app->scene_manager, event);
 }
 
+static bool flipcop_back_callback(void* ctx) {
+    FlipCopApp* app = ctx;
+    return scene_manager_handle_back_event(app->scene_manager);
+}
+
 int32_t flipcop_app(void* p) {
     UNUSED(p);
     FlipCopApp* app = malloc(sizeof(FlipCopApp));
@@ -682,6 +720,8 @@ int32_t flipcop_app(void* p) {
     app->view_dispatcher = view_dispatcher_alloc();
     view_dispatcher_set_event_callback_context(app->view_dispatcher, app);
     view_dispatcher_set_custom_event_callback(app->view_dispatcher, flipcop_custom_callback);
+    view_dispatcher_set_navigation_event_callback(app->view_dispatcher, flipcop_back_callback);
+    view_dispatcher_attach_to_gui(app->view_dispatcher, app->gui, ViewDispatcherTypeFullscreen);
 
     view_dispatcher_add_view(app->view_dispatcher, FlipCopViewRadar, radar_view_get_view(app->radar_view));
     view_dispatcher_add_view(app->view_dispatcher, FlipCopViewList, list_view_get_view(app->list_view));
@@ -708,6 +748,7 @@ int32_t flipcop_app(void* p) {
     }
     if(app->settings.csv_log) csvlog_open(&app->csv);
 
+    scene_manager_next_scene(app->scene_manager, FlipCopSceneRadar);
     view_dispatcher_run(app->view_dispatcher);
 
     // Cleanup

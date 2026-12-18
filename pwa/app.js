@@ -185,7 +185,8 @@ function handleLine(raw) {
     return;
   }
 
-  if (s.startsWith("Starting")) {
+  // "StartingBeacon sniff. Stop with stopscan" / "Scanning for APs and Stations. Stop with stopscan"
+  if (s.startsWith("Starting") || s.includes("Stop with stopscan")) {
     S.scanActive = true;
     updateScanUI();
     return;
@@ -251,6 +252,8 @@ function parseStationHeader(s) {
 function parseStationEntry(s) {
   const m = s.trim().match(/^\[(\d+)\]\s([0-9a-fA-F:]{17})/);
   if (!m) return null;
+  // Marauder lists frame destinations too; group (multicast/broadcast) MACs are not devices
+  if (parseInt(m[2].slice(0, 2), 16) & 1) return null;
   return { idx: +m[1], mac: m[2].toLowerCase() };
 }
 

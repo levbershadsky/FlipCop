@@ -217,6 +217,8 @@ static void handle_ap_line(Marauder* m, const char* l) {
 static void handle_station_entry(Marauder* m, const char* l) {
     uint8_t mac[6];
     if(!parse_station_entry(l, mac)) return;
+    // Marauder lists frame destinations too; group (multicast/broadcast) MACs are not devices
+    if(mac[0] & 0x01) return;
     DevEvent evt = DevEventUpdate;
     furi_mutex_acquire(m->db_mutex, FuriWaitForever);
     DeviceRec* rec = devdb_upsert_station(m->db, m->rules, mac, m->sta_parent, -128, &evt);
@@ -308,8 +310,9 @@ static bool handle_line(Marauder* m, char* l) {
         return true;
     }
 
-    // Scan start confirmations: "StartingBeacon sniff. Stop with stopscan" etc
-    if(strncmp(s, "Starting", 8) == 0) {
+    // Scan start confirmations: "StartingBeacon sniff. Stop with stopscan",
+    // "Scanning for APs and Stations. Stop with stopscan" (scanall) etc
+    if(strncmp(s, "Starting", 8) == 0 || strstr(s, "Stop with stopscan") != NULL) {
         m->scan_active = true;
         return true;
     }
@@ -404,6 +407,9 @@ static void tick_jobs(Marauder* m) {
                 m->scanall_fallback_done = true;
             }
             if(m->scan_cmd_tick == 0) {
+                // A scan left running by another app makes Marauder echo the new
+                // command without confirming it; force a known idle state first.
+                marauder_tx_str(m, "stopscan\n");
                 marauder_tx_str(m, "clearlist -a\n"); // fresh firmware-side list
             }
             if(m->scan_mode == ScanModeAPSta && !m->scanall_fallback_done) {

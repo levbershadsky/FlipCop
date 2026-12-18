@@ -292,7 +292,8 @@ void devdb_build_display_order(DevDB* db, uint8_t* order, size_t* order_count) {
     for(size_t i = 1; i < n; i++) {
         uint8_t key = order[i];
         size_t j = i;
-        while(j > 0 && devdb_order_cmp(&db->items[order[j - 1]], &db->items[key])) {
+        // shift while key belongs before its predecessor (cmp(a,b): a sorts first)
+        while(j > 0 && devdb_order_cmp(&db->items[key], &db->items[order[j - 1]])) {
             order[j] = order[j - 1];
             j--;
         }

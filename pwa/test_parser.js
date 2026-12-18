@@ -164,6 +164,34 @@ run(`
 `);
 check("fallback to sniffbeacon on old firmware", run("window.__txLog.includes('sniffbeacon\\n')"));
 
+// --- scan-start confirmations, verbatim from Marauder hardware (Dec 2026) ---
+// scanall confirms with "Scanning for...", not "Starting..."; both end in
+// "Stop with stopscan". Missing it made the client fall back and retry forever.
+run(`S.scanActive = false;`);
+feed(["#scanall", "Scanning for APs and Stations. Stop with stopscan"]);
+check("scanall confirmation recognised", run("S.scanActive") === true);
+run(`S.scanActive = false;`);
+feed(["#sniffbeacon -serial", "StartingBeacon sniff. Stop with stopscan"]);
+check("sniffbeacon confirmation recognised", run("S.scanActive") === true);
+run(`S.scanActive = false;`);
+feed(["#sniffbeacon", "-55 Ch: 11 58:2f:f7:f3:2b:49 ESSID: SeiFi 11 15"]);
+check("beacon stream line is not a confirmation", run("S.scanActive") === false);
+
+// --- list -c carries frame destinations; group (multicast) MACs are not devices ---
+run(`window.__nBefore = S.devices.size;`);
+feed([
+  "#list -c",
+  "[4] Figvam -45:",
+  "  [0] 33:33:00:00:00:fb",
+  "  [1] 01:00:5e:00:00:fb",
+  "  [2] 01:80:c2:00:00:00",
+  "  [3] 60:74:f4:00:48:34",
+  "0 selected, 1 unselected",
+]);
+check("multicast destinations ignored, real station kept",
+  run("S.devices.size - window.__nBefore") === 1 &&
+  run(`[...S.devices.values()].some(r => r.mac === "60:74:f4:00:48:34")`));
+
 // --- alert cooldown ---
 run(`
   const flock2 = [...S.devices.values()].find(r => r.ssid === "FLOCK-8492");
