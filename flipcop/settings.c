@@ -13,6 +13,7 @@ void settings_defaults(Settings* s) {
     s->enrich = true;
     s->ble_scan = true;
     s->cooldown_s = 60;
+    s->phone_link = false;
 }
 
 void settings_load(Settings* s) {
@@ -51,6 +52,8 @@ void settings_load(Settings* s) {
                     s->ble_scan = atoi(val) != 0;
                 } else if(strcmp(key, "cooldown_s") == 0) {
                     s->cooldown_s = (uint16_t)atoi(val);
+                } else if(strcmp(key, "phone_link") == 0) {
+                    s->phone_link = atoi(val) != 0;
                 }
             }
         }
@@ -69,13 +72,14 @@ void settings_save(const Settings* s) {
         int n = snprintf(
             buf,
             sizeof(buf),
-            "scan_mode=%u\nalert_mode=%u\ncsv_log=%u\nenrich=%u\nble_scan=%u\ncooldown_s=%u\n",
+            "scan_mode=%u\nalert_mode=%u\ncsv_log=%u\nenrich=%u\nble_scan=%u\ncooldown_s=%u\nphone_link=%u\n",
             s->scan_mode,
             s->alert_mode,
             s->csv_log ? 1 : 0,
             s->enrich ? 1 : 0,
             s->ble_scan ? 1 : 0,
-            s->cooldown_s);
+            s->cooldown_s,
+            s->phone_link ? 1 : 0);
         if(n > 0) storage_file_write(file, buf, (size_t)n);
     }
     storage_file_close(file);

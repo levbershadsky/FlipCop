@@ -497,8 +497,20 @@ static void settings_cooldown_change(VariableItem* item) {
     variable_item_set_current_value_text(item, buf);
 }
 
+// Row order of the Settings list (variable_item_list indices)
+enum {
+    SettingsRowScan,
+    SettingsRowAlerts,
+    SettingsRowCsv,
+    SettingsRowLookup,
+    SettingsRowBle,
+    SettingsRowCooldown,
+    SettingsRowClear,
+};
+
 static void settings_clear_cb(void* context, uint32_t index) {
-    UNUSED(index);
+    // The enter callback fires for OK on any row; only the "Clear devices" row clears
+    if(index != SettingsRowClear) return;
     FlipCopApp* app = context;
     furi_mutex_acquire(app->db_mutex, FuriWaitForever);
     devdb_clear(&app->db);
