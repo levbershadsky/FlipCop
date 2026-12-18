@@ -273,7 +273,7 @@ flipcop/            Flipper Zero app (C, ufbt)
   fcproto.c/.h      phone link wire protocol v1 (pure C, host-tested)
   app_link.c/.h     what to send the phone (dirty-slot snapshot/updates) + phone commands
   view_radar/…      radar, list, detail views
-  dist/flipcop.fap  prebuilt stock app (API 88.2; runs on stock/Unleashed/Momentum)
+  dist/flipcop.fap  prebuilt app, official SDK 1.5.1 (API 88.2; runs on stock/Unleashed/Momentum)
 pwa/                phone dashboard (vanilla JS PWA)
   index.html        UI
   app.js            Flipper mode + Web Serial Marauder client, HUD, alerts, timeline
