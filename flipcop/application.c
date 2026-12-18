@@ -775,6 +775,12 @@ static const SceneManagerHandlers flipcop_scene_handlers = {
 // ---------------------------------------------------------------------------
 // App lifecycle
 
+// Main-thread tick: append buffered CSV rows every few seconds.
+static void flipcop_tick_callback(void* ctx) {
+    FlipCopApp* app = ctx;
+    csvlog_tick(&app->csv);
+}
+
 static bool flipcop_custom_callback(void* ctx, uint32_t event) {
     FlipCopApp* app = ctx;
     return scene_manager_handle_custom_event(app->scene_manager, event);
@@ -798,6 +804,7 @@ int32_t flipcop_app(void* p) {
     rules_load_files(&app->rules);
     devdb_init(&app->db);
     marauder_init(&app->marauder);
+    csvlog_init(&app->csv);
     app->marauder.scan_mode = (ScanMode)app->settings.scan_mode;
 
     // Views
@@ -814,6 +821,7 @@ int32_t flipcop_app(void* p) {
     app->view_dispatcher = view_dispatcher_alloc();
     view_dispatcher_set_event_callback_context(app->view_dispatcher, app);
     view_dispatcher_set_custom_event_callback(app->view_dispatcher, flipcop_custom_callback);
+    view_dispatcher_set_tick_event_callback(app->view_dispatcher, flipcop_tick_callback, 1000);
     view_dispatcher_set_navigation_event_callback(app->view_dispatcher, flipcop_back_callback);
     view_dispatcher_attach_to_gui(app->view_dispatcher, app->gui, ViewDispatcherTypeFullscreen);
 
@@ -855,6 +863,7 @@ int32_t flipcop_app(void* p) {
         app->ble_scanner = NULL;
     }
     marauder_stop(&app->marauder);
+    csvlog_free(&app->csv); // after every row producer (Marauder, BLE) stopped
     scene_manager_free(app->scene_manager);
     view_dispatcher_remove_view(app->view_dispatcher, FlipCopViewRadar);
     view_dispatcher_remove_view(app->view_dispatcher, FlipCopViewList);
