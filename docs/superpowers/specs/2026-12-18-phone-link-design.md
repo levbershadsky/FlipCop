@@ -229,3 +229,24 @@ as the Pages artifact and deploy. Service worker cache version bumped per deploy
 - Bluefy's Web Bluetooth notification throughput and pairing UX are verified only
   in the user's acceptance test.
 - GitHub Pages on a private repo depends on the account plan (see Constraints).
+
+## As built (2026-12-18): deviations from the design above
+
+- **Snapshot on `SYNC`, not on connect.** The Flipper sends nothing until the phone
+  has enabled TX notifications *and* written its first line (an authenticated write,
+  so the phone is paired). The phone sends `SYNC` right after subscribing.
+- **Dirty bitmap instead of a 32-line priority queue.** `phonelink.c` has a 16-line
+  queue; `app_link.c` marks db slots dirty and a pump fills the queue with `D` lines
+  whenever there is room. Re-marking coalesces, so nothing is ever dropped and a full
+  snapshot needs no buffer. Alerts are preceded by their device's `D` line.
+- **Advertising:** 16-bit service UUID `0x3F0C` (the 128-bit UUID plus the name would
+  overflow the 31-byte advertisement); the phone filters by name prefix `FlipCop`.
+  Identity MAC = Flipper BLE MAC with byte 2 + 2.
+- **Radar marker:** a `Phone` row replaces the BLE row: `wait` (advertising), `conn`
+  (connected, not yet synced), `live` (inverted), `err`.
+- **Distance model:** per radio type. Wi-Fi: −40 dBm at 1 m, exponent 3.0; BLE:
+  −59 dBm at 1 m, exponent 2.5. Shown as `<5 m`, `~N m` (5 m steps) or `100 m+`. The
+  original −59/2.7 put every Wi-Fi device within 5 m.
+- **Clear devices** in Flipper mode is **RESYNC** (the Flipper owns the list).
+- **Service worker** is network-first so Pages deploys reach the phone.
+- The scan state tile on the radar doubles as the start/stop button.

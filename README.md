@@ -7,11 +7,11 @@ alerts you when they appear. Built for the **official Flipper Zero Wi-Fi Dev Boa
 Marauder firmware**.
 
 ```
-      ┌───────────────┐   UART 115200   ┌──────────────────┐
-      │  Flipper Zero │◄───────────────►│  Wi-Fi Dev Board  │
-      │  FlipCop .fap │   GPIO 13/14    │  ESP32-S2 +       │
-      │  radar + alert│                 │  Marauder firmware│
-      └───────────────┘                 └──────────────────┘
+  ┌──────────────────┐   UART 115200   ┌───────────────┐   Bluetooth LE   ┌──────────────────┐
+  │  Wi-Fi Dev Board  │◄───────────────►│  Flipper Zero │◄────────────────►│ iPhone / Android │
+  │  ESP32-S2 +       │   GPIO 13/14    │  FlipCop .fap │   (optional)     │ live dashboard   │
+  │  Marauder firmware│                 │  radar + alert│                  │ watch/mute/scan  │
+  └──────────────────┘                 └───────────────┘                  └──────────────────┘
 ```
 
 No root. No cloud. No SIM. Passive listening only — it never transmits, deauths, or reads
@@ -128,29 +128,48 @@ Controls:
 | Left | — | — | Toggle mute |
 | Back | Exit | Radar | Back |
 
-### 2. Phone dashboard (PWA)
+### 2. Phone dashboard
 
-The PWA is a self-contained web app in [`pwa/`](pwa/). It talks to the **dev board directly**
-over USB Web Serial — the Flipper is not needed for this mode:
+The dashboard in [`pwa/`](pwa/) is a web app with two modes.
 
-1. Unplug the dev board from the Flipper and connect it to your phone with a **USB-C data
-   cable** (the board has its own USB-C port).
-2. Serve the `pwa/` folder over HTTPS or localhost, e.g.:
-   ```
-   cd pwa && python3 -m http.server 8080
-   ```
-   then open `http://localhost:8080` in Chrome — or host the folder on GitHub Pages / any static
-   host (Web Serial requires a secure context).
-3. **CONNECT** → pick the dev board serial port → **START SCAN**.
-4. Allow notifications when prompted. Mount the phone; alerts arrive as system notifications +
-   sound + vibration. The app holds a screen wake lock while connected.
+#### Phone link (recommended): the Flipper does the work, the phone is its screen
 
-The PWA and the Flipper app share the same rule set and the same Marauder protocol
-(`sniffbeacon`/`scanall`, `list -a`/`list -c` polling, `info -a` enrichment).
+FlipCop keeps running on the Flipper (scanning, rules, vibration, CSV log) and streams live
+devices to your phone over Bluetooth LE. From the phone you can watch / mute devices and
+start / stop scanning; the Flipper stays the source of truth (`watch.txt`, `mute.txt`).
 
-> **Honest limitation:** Web Serial works while the page is foregrounded. If you need
-> screen-off background alerts, use the Flipper app standalone (vibro/beep) — it needs no phone
-> at all.
+1. On the Flipper: **FlipCop › Settings › Phone link: On** (the setting is remembered). The
+   radar shows `Phone wait` while it advertises as `FlipCop <your Flipper's name>`.
+2. **iPhone:** install **Bluefy** from the App Store (Safari has no Web Bluetooth) and open
+   **https://levbershadsky.github.io/FlipCop/** in it. **Android / desktop:** use Chrome.
+3. **SETUP › CONNECT FLIPPER**, pick `FlipCop …`. The first time, the Flipper shows a 6-digit
+   pairing code; type it on the phone. The Flipper's radar row turns to `Phone live`.
+4. Keep the page open (it holds a screen wake lock). If you walk out of range it reconnects by
+   itself and resyncs.
+
+Notes:
+- While Phone link is on, FlipCop uses its own Bluetooth profile and bond (stored in
+  `/ext/apps_data/flipcop/.phonelink.keys`); the official Flipper mobile app can't connect until
+  you exit FlipCop. Exiting restores the normal Bluetooth profile; your existing bond with the
+  official app is untouched.
+- Phone link and the BLE-scan build share the radio, so they never run together (the setting
+  shows `N/A`).
+- Alerts on the phone need the page in the foreground. The Flipper still vibrates on its own.
+- Rules are edited on the Flipper (`rules.txt`); the phone shows them read-only.
+- **Safe mode** (◐) hides network names and half of each MAC on screen for screenshots.
+  Distances are rough estimates from signal strength.
+
+#### USB mode: drive a Marauder board directly (no Flipper)
+
+1. Connect the dev board to an Android phone or computer with a **USB-C data cable**.
+2. Open the dashboard in Chrome (Web Serial needs Chrome/Edge and HTTPS or localhost).
+3. **SETUP › CONNECT USB** → pick the board's serial port → tap the **SCAN** tile.
+
+The USB mode shares the Flipper app's rule set and Marauder protocol (`sniffbeacon`/`scanall`,
+`list -a`/`list -c` polling, `info -a` enrichment).
+
+To run the dashboard locally: `cd pwa && python3 -m http.server 8080` and open
+`http://localhost:8080` (add `?replay` for a synthetic demo session without hardware).
 
 ### 3. About BLE (read this before expecting Bluetooth features)
 
@@ -225,11 +244,17 @@ ufbt fap_flipcop_ble    # -> dist/flipcop_ble.fap
 
 ### PWA
 
-No build step. To run the protocol test suite:
+No build step. Tests:
 
 ```
-node pwa/test_parser.js
+node pwa/test_parser.js        # Marauder parser, rules, Flipper mode UI state
+node pwa/test_phone_link.js    # phone link codec, line assembly, BLE transport (faked)
+make -C tests/fcproto          # Flipper-side protocol module (host C)
+uv run --with bleak python tests/phonelink_e2e.py   # real Flipper over BlueZ (Linux)
 ```
+
+The dashboard is deployed to GitHub Pages by `.github/workflows/pages.yml` on every push to
+`main` that touches `pwa/`.
 
 ---
 
@@ -244,21 +269,27 @@ flipcop/            Flipper Zero app (C, ufbt)
   devices.c/.h      deduplicated device database
   rules.c/.h        built-in + user watch rules
   csvlog.c/.h       CSV session logger
+  phonelink.c/.h    BLE phone link: custom GATT profile, line I/O thread
+  fcproto.c/.h      phone link wire protocol v1 (pure C, host-tested)
+  app_link.c/.h     what to send the phone (dirty-slot snapshot/updates) + phone commands
   view_radar/…      radar, list, detail views
   dist/flipcop.fap  prebuilt stock app (API 88.2; runs on stock/Unleashed/Momentum)
 pwa/                phone dashboard (vanilla JS PWA)
   index.html        UI
-  app.js            Web Serial Marauder client + radar + alerts
+  app.js            Flipper mode + Web Serial Marauder client, HUD, alerts, timeline
+  phone_link.js     phone link protocol + Web Bluetooth transport + Flipper-mode model
   rules.js          shared built-in rule table
-  test_parser.js    protocol test suite (node)
+  test_*.js         node test suites
+  dev/replay.js     synthetic session for index.html?replay
+tests/
+  fcproto/          host tests for flipcop/fcproto.c
+  phonelink_e2e.py  end-to-end phone link test against a real Flipper
 ```
 
 ## Roadmap
 
 - Wardrive-style GPS tagging with a GPS module
 - Phone-side native app for BLE scanning with background notifications
-- Web Bluetooth link: connect the PWA to the Flipper wirelessly while the FAP runs (custom GATT
-  service)
 
 ## Legal & safety
 
