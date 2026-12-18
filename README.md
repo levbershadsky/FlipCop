@@ -98,6 +98,8 @@ match proves nothing. The app tells you what is broadcasting; you decide what it
   - v1.2–1.19: AP scanning only (`sniffbeacon`)
   - v1.20+: APs + stations (`scanall`, auto-fallback if unsupported)
   - recent versions: MAC/brand lookup via `info -a` (auto-detected)
+  - if a scan stays silent for 30 s, FlipCop sends Marauder `reboot` and restarts the scan
+    (backs off up to 10 min when there really is nothing around)
 - For the PWA: an Android phone or desktop with Chrome/Edge (Web Serial), plus a USB-C data cable
 
 > The official dev board (ESP32-S2) has **no Bluetooth**. BLE observation is not part of v1.
@@ -208,7 +210,7 @@ All files live in `/ext/apps_data/flipcop/` on the SD card and are created on fi
 | `watch.txt` | one entry per line: exact MAC (`aa:bb:cc:dd:ee:ff`) or SSID to alert on |
 | `mute.txt` | entries to never alert on |
 | `rules.txt` | custom signature rules |
-| `log_YYYYMMDD_HHMMSS.csv` | session CSV log (first-seen + every alert) |
+| `log_YYYYMMDD_HHMMSS.csv` | session CSV log (first-seen + every alert), appended every ~3 s and never held open, so you can copy it with qFlipper while FlipCop runs |
 
 `rules.txt` format:
 
