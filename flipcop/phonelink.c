@@ -135,6 +135,7 @@ struct PhoneLink {
     volatile bool subscribed; // TX CCCD notifications enabled
     volatile bool heard;      // phone wrote at least one line on this connection
     volatile uint16_t mtu;    // negotiated ATT MTU, 0 = not exchanged
+    volatile bool stopping;   // worker gone or going: event handler must not signal it
 
     // Outgoing line queue (q_mutex)
     char queue[PL_QUEUE_LEN][FCP_LINE_MAX + 2];
@@ -156,6 +157,10 @@ static void pl_reset_connection(PhoneLink* pl) {
     furi_mutex_acquire(pl->q_mutex, FuriWaitForever);
     pl->q_count = 0;
     furi_mutex_release(pl->q_mutex);
+}
+
+static void pl_kick(PhoneLink* pl, uint32_t flag) {
+    if(!pl->stopping) furi_thread_flags_set(furi_thread_get_id(pl->thread), flag);
 }
 
 // BLE event thread: keep it short, never block.
@@ -182,14 +187,14 @@ static BleEventAckStatus pl_event_handler(void* event, void* context) {
     if(mod->Attr_Handle == pl->chars[PlCharTx].handle + 2) {
         // TX client characteristic configuration descriptor: bit 0 = notify
         pl->subscribed = mod->Attr_Data_Length > 0 && (mod->Attr_Data[0] & 0x01);
-        furi_thread_flags_set(furi_thread_get_id(pl->thread), PL_FLAG_KICK);
+        pl_kick(pl, PL_FLAG_KICK);
         return BleEventAckFlowEnable;
     }
     if(mod->Attr_Handle == pl->chars[PlCharRx].handle + 1) {
         size_t sent = furi_stream_buffer_send(
             pl->rx_stream, mod->Attr_Data, mod->Attr_Data_Length, 0);
         if(sent < mod->Attr_Data_Length) FURI_LOG_W(TAG, "RX overflow");
-        furi_thread_flags_set(furi_thread_get_id(pl->thread), PL_FLAG_RX);
+        pl_kick(pl, PL_FLAG_RX);
         return BleEventAckFlowEnable;
     }
     return BleEventNotAck;
@@ -416,7 +421,7 @@ PhoneLink* phonelink_start(const PhoneLinkCallbacks* callbacks) {
     pl->rx_stream = furi_stream_buffer_alloc(PL_RX_BUF, 1);
     pl->q_mutex = furi_mutex_alloc(FuriMutexTypeNormal);
     fcp_asm_init(&pl->rx_asm);
-    pl->thread = furi_thread_alloc_ex("FlipCopLink", 3 * 1024, pl_thread, pl);
+    pl->thread = furi_thread_alloc_ex("FlipCopLink", 4 * 1024, pl_thread, pl);
     furi_thread_start(pl->thread);
 
     pl->bt = furi_record_open(RECORD_BT);
@@ -443,10 +448,12 @@ PhoneLink* phonelink_start(const PhoneLinkCallbacks* callbacks) {
 
 void phonelink_stop(PhoneLink* pl) {
     furi_check(pl);
-    // Stop the worker first: it touches the GATT instances the profile owns
+    // Stop the worker first: it touches the GATT instances the profile owns.
+    // The BLE event handler stays registered until the profile is restored below,
+    // so it must stop signalling the worker before the worker goes away.
+    pl->stopping = true;
     furi_thread_flags_set(furi_thread_get_id(pl->thread), PL_FLAG_STOP);
     furi_thread_join(pl->thread);
-    furi_thread_free(pl->thread);
 
     bt_set_status_changed_callback(pl->bt, NULL, NULL);
     bt_disconnect(pl->bt);
@@ -456,6 +463,7 @@ void phonelink_stop(PhoneLink* pl) {
     if(!bt_profile_restore_default(pl->bt)) FURI_LOG_E(TAG, "Default profile restore failed");
     furi_record_close(RECORD_BT);
 
+    furi_thread_free(pl->thread);
     pl_reset_connection(pl);
     furi_stream_buffer_free(pl->rx_stream);
     furi_mutex_free(pl->q_mutex);
