@@ -25,6 +25,7 @@ typedef void (*MarauderDeviceCb)(void* ctx, DeviceRec* rec, DevEvent evt);
 typedef struct Marauder {
     FuriThread* thread;
     FuriStreamBuffer* rx_stream;
+    volatile uint16_t rx_pending; // bytes received since the worker was last woken
     FuriHalSerialHandle* serial;
     FuriMutex* db_mutex;
     FuriMutex* tx_mutex;

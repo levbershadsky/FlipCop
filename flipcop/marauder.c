@@ -486,11 +486,19 @@ static void marauder_rx_cb(FuriHalSerialHandle* handle, FuriHalSerialRxEvent eve
     Marauder* m = ctx;
     if(event != FuriHalSerialRxEventData) return;
     uint8_t data;
+    bool line_end = false;
     while(furi_hal_serial_async_rx_available(handle)) {
         data = furi_hal_serial_async_rx(handle);
         furi_stream_buffer_send(m->rx_stream, &data, 1, 0);
+        if(data == '\n') line_end = true;
+        m->rx_pending++;
     }
-    if(m->thread) furi_thread_flags_set(furi_thread_get_id(m->thread), WORKER_EVT_RX);
+    // Wake the worker per line (or per 256 bytes), not per byte; the worker's
+    // 200 ms timeout drains any partial line left over.
+    if((line_end || m->rx_pending >= 256) && m->thread) {
+        m->rx_pending = 0;
+        furi_thread_flags_set(furi_thread_get_id(m->thread), WORKER_EVT_RX);
+    }
 }
 
 static int32_t marauder_worker(void* ctx) {
@@ -499,7 +507,7 @@ static int32_t marauder_worker(void* ctx) {
         uint32_t events = furi_thread_flags_wait(WORKER_EVT_ALL, FuriFlagWaitAny, 200);
         if(events & FuriFlagError) events = 0; // timeout -> fall through to tick
         if(events & WORKER_EVT_STOP) break;
-        if(events & WORKER_EVT_RX) drain_rx(m);
+        drain_rx(m); // RX flag or timeout: pick up partial lines too
         tick_jobs(m);
     }
     return 0;
