@@ -4,6 +4,7 @@
 
 #include <furi_hal_serial.h>
 #include <furi_hal_serial_control.h>
+#include <expansion/expansion.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,12 @@
 #define POLL_INTERVAL_MS   2000
 #define SCAN_CMD_RETRY_MS  1500
 #define ENRICH_TIMEOUT_MS  2500
+// Marauder sometimes keeps "scanning" but stops reporting anything until it reboots.
+#define WD_FIRST_MS        30000 // no parsed device for this long -> reboot the board
+#define WD_MAX_MS          600000 // backoff cap when there really is nothing around
+#define BOOT_WAIT_MS       7000 // Marauder boot time before scan commands are heard
+#define SCANALL_ATTEMPTS   4 // unconfirmed scanall tries before falling back to sniffbeacon
+#define TAG                "FlipCop"
 
 #define WORKER_EVT_STOP (1 << 0)
 #define WORKER_EVT_RX   (1 << 1)
@@ -192,12 +199,21 @@ static bool parse_ble_line(const char* l, char* name, size_t name_len, int* rssi
 }
 
 // ---------------------------------------------------------------------------
+// Watchdog bookkeeping (worker thread)
+
+static void mark_data(Marauder* m) {
+    m->last_data_tick = furi_get_tick();
+    m->wd_interval = WD_FIRST_MS;
+}
+
+// ---------------------------------------------------------------------------
 // Line handlers (worker thread). DB mutations happen under db_mutex.
 
 static void handle_ap_line(Marauder* m, const char* l) {
     int idx, ch, rssi;
     char ssid[64];
     if(!parse_ap_line(l, &idx, &ch, ssid, sizeof(ssid), &rssi)) return;
+    mark_data(m);
     DevEvent evt = DevEventUpdate;
     furi_mutex_acquire(m->db_mutex, FuriWaitForever);
     DeviceRec* rec =
@@ -219,6 +235,7 @@ static void handle_station_entry(Marauder* m, const char* l) {
     if(!parse_station_entry(l, mac)) return;
     // Marauder lists frame destinations too; group (multicast/broadcast) MACs are not devices
     if(mac[0] & 0x01) return;
+    mark_data(m);
     DevEvent evt = DevEventUpdate;
     furi_mutex_acquire(m->db_mutex, FuriWaitForever);
     DeviceRec* rec = devdb_upsert_station(m->db, m->rules, mac, m->sta_parent, -128, &evt);
@@ -230,6 +247,7 @@ static void handle_ble_line(Marauder* m, const char* l) {
     char name[64];
     int rssi;
     if(!parse_ble_line(l, name, sizeof(name), &rssi)) return;
+    mark_data(m);
     DevEvent evt = DevEventUpdate;
     furi_mutex_acquire(m->db_mutex, FuriWaitForever);
     DeviceRec* rec = devdb_upsert_ble(m->db, m->rules, NULL, name, NULL, (int8_t)rssi, &evt);
@@ -313,6 +331,8 @@ static bool handle_line(Marauder* m, char* l) {
     // Scan start confirmations: "StartingBeacon sniff. Stop with stopscan",
     // "Scanning for APs and Stations. Stop with stopscan" (scanall) etc
     if(strncmp(s, "Starting", 8) == 0 || strstr(s, "Stop with stopscan") != NULL) {
+        if(!m->scan_active) m->last_data_tick = furi_get_tick();
+        if(strstr(s, "APs and Stations") != NULL) m->scanall_ok = true;
         m->scan_active = true;
         return true;
     }
@@ -396,14 +416,36 @@ static void tick_jobs(Marauder* m) {
         m->scan_cmd_tick = 0;
     }
 
+    // Watchdog: scan confirmed but nothing parsed for a while -> reboot Marauder
+    if(m->scan_requested && m->scan_active &&
+       (int32_t)(now - m->last_data_tick) >= (int32_t)m->wd_interval) {
+        FURI_LOG_W(TAG, "No scan data for %lus, rebooting Marauder", m->wd_interval / 1000);
+        marauder_tx_str(m, "reboot\n");
+        m->scan_active = false;
+        m->scan_cmd_tick = 0; // full stopscan/clearlist/scan sequence once it is back
+        m->booting = true;
+        m->boot_until = now + BOOT_WAIT_MS;
+        m->enrich_head = m->enrich_tail = 0; // list slots are gone after a reboot
+        m->enrich_pending = -1;
+        m->enrich_rec = NULL;
+        m->parser_state = PstateIdle;
+        m->scanall_fallback_done = false; // a slow confirm may have caused the fallback
+        m->last_data_tick = now;
+        if(m->wd_interval < WD_MAX_MS) m->wd_interval *= 2;
+    }
+    if(m->booting && (int32_t)(now - m->boot_until) >= 0) m->booting = false;
+
     // Scan start management with scanall -> sniffbeacon fallback
-    if(m->scan_requested && !m->scan_active) {
+    if(m->scan_requested && !m->scan_active && !m->booting) {
         bool retry_now =
             (m->scan_cmd_tick == 0) || ((int32_t)(now - m->scan_cmd_tick) >= SCAN_CMD_RETRY_MS);
         if(retry_now) {
-            if(m->scan_cmd_tick != 0 && m->scan_mode == ScanModeAPSta &&
-               !m->scanall_fallback_done) {
-                // scanall produced no "Starting" -> older firmware, fall back
+            if(m->scan_cmd_tick == 0) {
+                m->scan_attempts = 0;
+            } else if(++m->scan_attempts >= SCANALL_ATTEMPTS && m->scan_mode == ScanModeAPSta &&
+                      !m->scanall_fallback_done && !m->scanall_ok) {
+                // scanall never confirmed -> older firmware, fall back. Marauder can
+                // take ~3 s to confirm its first scan after boot, so allow a few tries.
                 m->scanall_fallback_done = true;
             }
             if(m->scan_cmd_tick == 0) {
@@ -456,7 +498,8 @@ static void tick_jobs(Marauder* m) {
             m->enrich_pending = slot;
             m->enrich_rec = rec;
             m->enrich_deadline = now + ENRICH_TIMEOUT_MS;
-            m->parser_state = PstateInfo;
+            // The "#info -a" echo switches the parser once Marauder gets to this
+            // command; switching now would swallow a list reply still streaming in.
         }
     }
 }
@@ -520,6 +563,7 @@ void marauder_init(Marauder* m) {
     memset(m, 0, sizeof(Marauder));
     m->enrich_pending = -1;
     m->parser_state = PstateIdle;
+    m->wd_interval = WD_FIRST_MS;
 }
 
 bool marauder_start(
@@ -537,8 +581,15 @@ bool marauder_start(
     m->cb_ctx = cb_ctx;
     m->rx_stream = furi_stream_buffer_alloc(RX_STREAM_SIZE, 1);
     if(!m->rx_stream) return false;
+    // The expansion-module service listens on this USART and furi_checks its own
+    // acquire, so it must be off before we take the port (see expansion.h).
+    m->expansion = furi_record_open(RECORD_EXPANSION);
+    expansion_disable(m->expansion);
     m->serial = furi_hal_serial_control_acquire(FuriHalSerialIdUsart);
     if(!m->serial) {
+        expansion_enable(m->expansion);
+        furi_record_close(RECORD_EXPANSION);
+        m->expansion = NULL;
         furi_stream_buffer_free(m->rx_stream);
         m->rx_stream = NULL;
         return false;
@@ -568,6 +619,11 @@ void marauder_stop(Marauder* m) {
         furi_hal_serial_control_release(m->serial);
         m->serial = NULL;
     }
+    if(m->expansion) {
+        expansion_enable(m->expansion);
+        furi_record_close(RECORD_EXPANSION);
+        m->expansion = NULL;
+    }
     if(m->tx_mutex) {
         furi_mutex_free(m->tx_mutex);
         m->tx_mutex = NULL;
@@ -585,6 +641,8 @@ void marauder_set_scan(Marauder* m, bool on) {
         m->scan_active = false;
         m->scan_cmd_tick = 0;
         m->next_poll_tick = furi_get_tick() + POLL_INTERVAL_MS;
+        m->last_data_tick = furi_get_tick();
+        m->wd_interval = WD_FIRST_MS;
     }
     if(m->thread) furi_thread_flags_set(furi_thread_get_id(m->thread), WORKER_EVT_TICK);
 }

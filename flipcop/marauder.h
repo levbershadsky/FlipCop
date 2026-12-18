@@ -27,6 +27,7 @@ typedef struct Marauder {
     FuriStreamBuffer* rx_stream;
     volatile uint16_t rx_pending; // bytes received since the worker was last woken
     FuriHalSerialHandle* serial;
+    struct Expansion* expansion; // disabled while we own the USART
     FuriMutex* db_mutex;
     FuriMutex* tx_mutex;
     volatile bool running;
@@ -34,9 +35,17 @@ typedef struct Marauder {
     volatile bool scan_active;
     ScanMode scan_mode;
     bool scanall_fallback_done;
+    bool scanall_ok; // scanall has been confirmed once: never fall back
+    uint8_t scan_attempts; // unconfirmed start commands in the current sequence
     uint32_t scan_cmd_tick; // when we last sent a start command
     uint32_t next_poll_tick;
     bool poll_toggle;
+
+    // Watchdog: reboot Marauder when a confirmed scan stops producing devices
+    uint32_t last_data_tick; // last parsed AP/station/BLE line (or scan start)
+    uint32_t wd_interval; // current no-data limit, doubles per reboot
+    bool booting; // waiting for Marauder to come back after "reboot"
+    uint32_t boot_until;
 
     // Enrichment queue (firmware list indices of APs lacking a MAC)
     uint8_t enrich_queue[8];
