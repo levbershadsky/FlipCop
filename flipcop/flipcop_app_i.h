@@ -22,6 +22,8 @@
 #include "view_radar.h"
 #include "view_list.h"
 #include "view_detail.h"
+#include "phonelink.h"
+#include "app_link.h"
 
 #define FLIPCOP_APP_NAME   "FlipCop"
 #define FLIPCOP_VERSION    "1.0"
@@ -96,7 +98,20 @@ typedef struct FlipCopApp {
     uint32_t alert_seq;                 // db_mutex, bumped per alert
     bool serial_ok;                     // UART acquired at start
     bool scan_running;                  // UI-visible scan state
+
+    // Phone link (NULL when off)
+    PhoneLink* phonelink;
+    volatile PhoneLinkState link_state;
+    AppLinkState link;                  // db_mutex
 } FlipCopApp;
 
 // Called from application.c: raise alert for a record (already under db lock not required)
 void flipcop_on_device_event(void* ctx, DeviceRec* rec, DevEvent evt);
+
+// Toggle watch (or mute) on the device in db slot `slot`, persist the list and
+// re-evaluate its rules. Shared by the detail view and the phone link so both
+// behave identically. Thread-safe. False if the slot holds no device.
+bool flipcop_toggle_slot(FlipCopApp* app, uint8_t slot, bool watch);
+
+// Start/stop scanning (radar key, menu, phone). Thread-safe.
+void flipcop_set_scan(FlipCopApp* app, bool on);

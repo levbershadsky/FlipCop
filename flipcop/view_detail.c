@@ -225,43 +225,8 @@ static void detail_apply_toggle(DetailView* detail, bool watch) {
         },
         false);
 
-    furi_mutex_acquire(app->db_mutex, FuriWaitForever);
-    if(slot == DEVDB_NO_SLOT || slot >= app->db.count) {
-        furi_mutex_release(app->db_mutex);
-        return;
-    }
-    DeviceRec* rec = &app->db.items[slot];
-    char key[40];
-    if(rec->mac_known) {
-        snprintf(
-            key,
-            sizeof(key),
-            "%02x:%02x:%02x:%02x:%02x:%02x",
-            rec->mac[0],
-            rec->mac[1],
-            rec->mac[2],
-            rec->mac[3],
-            rec->mac[4],
-            rec->mac[5]);
-    } else {
-        strncpy(key, rec->ssid, sizeof(key) - 1);
-        key[sizeof(key) - 1] = '\0';
-    }
-    if(watch) {
-        if(rules_is_watched(&app->rules, key)) {
-            rules_watch_remove(&app->rules, key);
-        } else {
-            rules_watch_add(&app->rules, key);
-        }
-    } else {
-        if(rules_is_muted(&app->rules, key)) {
-            rules_mute_remove(&app->rules, key);
-        } else {
-            rules_mute_add(&app->rules, key);
-        }
-    }
-    devdb_reevaluate(rec, &app->rules);
-    furi_mutex_release(app->db_mutex);
+    if(slot == DEVDB_NO_SLOT) return;
+    flipcop_toggle_slot(app, slot, watch);
 
     with_view_model(
         detail->view, DetailModel * model, { UNUSED(model); }, true);

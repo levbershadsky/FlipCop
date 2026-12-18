@@ -58,6 +58,12 @@ void flipcop_on_device_event(void* ctx, DeviceRec* rec, DevEvent evt) {
 
     bool hit = (evt == DevEventHit) || (evt == DevEventNew && rec->rule_id != 0);
 
+    if(app->phonelink) {
+        furi_mutex_acquire(app->db_mutex, FuriWaitForever);
+        app_link_device_event_locked(app, rec, evt);
+        furi_mutex_release(app->db_mutex);
+    }
+
     if(evt == DevEventNew && app->settings.csv_log && app->csv.open) {
         csvlog_row(&app->csv, rec, rec->rule_id ? rec->rule_label : NULL);
     }
@@ -72,6 +78,7 @@ void flipcop_on_device_event(void* ctx, DeviceRec* rec, DevEvent evt) {
             snprintf(
                 app->alert_text, sizeof(app->alert_text), "%.18s: %.20s", rec->rule_label, rec->ssid);
             app->alert_seq++;
+            app_link_alert_locked(app, rec, app->alert_text);
         }
         furi_mutex_release(app->db_mutex);
 
@@ -99,6 +106,59 @@ void flipcop_on_device_event(void* ctx, DeviceRec* rec, DevEvent evt) {
 }
 
 // ---------------------------------------------------------------------------
+// Shared actions (UI thread and phone link thread)
+
+void flipcop_set_scan(FlipCopApp* app, bool on) {
+    if(!app->serial_ok) return;
+    app->scan_running = on;
+    marauder_set_scan(&app->marauder, on);
+    app->flags |= AppFlagScanState;
+    app_link_status_changed(app);
+}
+
+bool flipcop_toggle_slot(FlipCopApp* app, uint8_t slot, bool watch) {
+    furi_mutex_acquire(app->db_mutex, FuriWaitForever);
+    if(slot >= app->db.count) {
+        furi_mutex_release(app->db_mutex);
+        return false;
+    }
+    DeviceRec* rec = &app->db.items[slot];
+    char key[40];
+    if(rec->mac_known) {
+        snprintf(
+            key,
+            sizeof(key),
+            "%02x:%02x:%02x:%02x:%02x:%02x",
+            rec->mac[0],
+            rec->mac[1],
+            rec->mac[2],
+            rec->mac[3],
+            rec->mac[4],
+            rec->mac[5]);
+    } else {
+        strlcpy(key, rec->ssid, sizeof(key));
+    }
+    if(watch) {
+        if(rules_is_watched(&app->rules, key)) {
+            rules_watch_remove(&app->rules, key);
+        } else {
+            rules_watch_add(&app->rules, key);
+        }
+    } else {
+        if(rules_is_muted(&app->rules, key)) {
+            rules_mute_remove(&app->rules, key);
+        } else {
+            rules_mute_add(&app->rules, key);
+        }
+    }
+    devdb_reevaluate(rec, &app->rules);
+    app_link_mark_dirty_locked(app, slot);
+    furi_mutex_release(app->db_mutex);
+    app->flags |= AppFlagDbChanged;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Scene: Radar (root)
 
 static void scene_radar_on_enter(void* ctx) {
@@ -115,9 +175,7 @@ static bool scene_radar_on_event(void* ctx, SceneManagerEvent event) {
         switch(event.event) {
         case RadarEventToggleScan:
             if(!app->serial_ok) break;
-            app->scan_running = !app->scan_running;
-            marauder_set_scan(&app->marauder, app->scan_running);
-            app->flags |= AppFlagScanState;
+            flipcop_set_scan(app, !app->scan_running);
             consumed = true;
             break;
         case RadarEventMenu:
@@ -177,11 +235,7 @@ static void scene_menu_on_enter(void* ctx) {
 static void menu_scan_cb(void* ctx, uint32_t index) {
     UNUSED(index);
     FlipCopApp* app = ctx;
-    if(app->serial_ok) {
-        app->scan_running = !app->scan_running;
-        marauder_set_scan(&app->marauder, app->scan_running);
-        app->flags |= AppFlagScanState;
-    }
+    flipcop_set_scan(app, !app->scan_running);
     scene_manager_previous_scene(app->scene_manager);
 }
 
@@ -477,7 +531,10 @@ static void settings_ble_change(VariableItem* item) {
     uint8_t idx = variable_item_get_current_value_index(item);
     app->settings.ble_scan = idx != 0;
     variable_item_set_current_value_text(item, idx ? "On" : "Off");
-    if(app->settings.ble_scan && !app->ble_scanner && blescanner_supported()) {
+    if(app->phonelink) {
+        // The phone link owns the radio; BLE scan resumes once it is turned off
+        variable_item_set_current_value_text(item, "N/A");
+    } else if(app->settings.ble_scan && !app->ble_scanner && blescanner_supported()) {
         app->ble_scanner = blescanner_start(
             &app->db, &app->rules, app->db_mutex, flipcop_on_device_event, app);
     } else if(!app->settings.ble_scan && app->ble_scanner) {
@@ -505,8 +562,27 @@ enum {
     SettingsRowLookup,
     SettingsRowBle,
     SettingsRowCooldown,
+    SettingsRowPhone,
     SettingsRowClear,
 };
+
+static void settings_phone_change(VariableItem* item) {
+    FlipCopApp* app = variable_item_get_context(item);
+    uint8_t idx = variable_item_get_current_value_index(item);
+    if(app->ble_scanner) {
+        // BLE scanning owns the radio
+        variable_item_set_current_value_index(item, 0);
+        variable_item_set_current_value_text(item, "N/A");
+        return;
+    }
+    app->settings.phone_link = idx != 0;
+    variable_item_set_current_value_text(item, idx ? "On" : "Off");
+    if(app->settings.phone_link) {
+        app_link_start(app);
+    } else {
+        app_link_stop(app);
+    }
+}
 
 static void settings_clear_cb(void* context, uint32_t index) {
     // The enter callback fires for OK on any row; only the "Clear devices" row clears
@@ -514,6 +590,7 @@ static void settings_clear_cb(void* context, uint32_t index) {
     FlipCopApp* app = context;
     furi_mutex_acquire(app->db_mutex, FuriWaitForever);
     devdb_clear(&app->db);
+    app_link_cleared_locked(app);
     furi_mutex_release(app->db_mutex);
     marauder_clear_devices(&app->marauder);
 }
@@ -558,6 +635,11 @@ static void scene_settings_on_enter(void* ctx) {
     char buf[10];
     snprintf(buf, sizeof(buf), "%us", app->settings.cooldown_s);
     variable_item_set_current_value_text(item, buf);
+
+    item = variable_item_list_add(app->var_list, "Phone link", 2, settings_phone_change, app);
+    variable_item_set_current_value_index(item, app->phonelink ? 1 : 0);
+    variable_item_set_current_value_text(
+        item, app->ble_scanner ? "N/A" : (app->phonelink ? "On" : "Off"));
 
     variable_item_list_add(app->var_list, "Clear devices", 1, NULL, NULL);
     variable_item_list_set_enter_callback(app->var_list, settings_clear_cb, app);
@@ -754,16 +836,19 @@ int32_t flipcop_app(void* p) {
         marauder_set_scan(&app->marauder, true);
     }
     // Start BLE observation when supported and enabled
-    if(app->settings.ble_scan && blescanner_supported()) {
+    if(app->settings.ble_scan && blescanner_supported() && !app->settings.phone_link) {
         app->ble_scanner = blescanner_start(
             &app->db, &app->rules, app->db_mutex, flipcop_on_device_event, app);
     }
+    // Phone link: after the BLE scanner decision (both need the radio)
+    if(app->settings.phone_link && !app->ble_scanner) app_link_start(app);
     if(app->settings.csv_log) csvlog_open(&app->csv);
 
     scene_manager_next_scene(app->scene_manager, FlipCopSceneRadar);
     view_dispatcher_run(app->view_dispatcher);
 
-    // Cleanup
+    // Cleanup: phone link first (its thread reads the db and drives the scan)
+    app_link_stop(app);
     csvlog_close(&app->csv);
     if(app->ble_scanner) {
         blescanner_stop(app->ble_scanner);

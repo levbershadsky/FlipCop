@@ -213,7 +213,22 @@ static void radar_draw_cb(Canvas* canvas, void* _model) {
         canvas_draw_str_aligned(canvas, 126, 33, AlignRight, AlignBottom, buf);
         canvas_set_color(canvas, ColorBlack);
 
-        if(ble > 0) {
+        if(app->phonelink) {
+            // Phone link replaces the BLE row (they never run together)
+            PhoneLinkState st = app->link_state;
+            bool live = st == PhoneLinkStateConnected && phonelink_ready(app->phonelink);
+            const char* txt = st == PhoneLinkStateError     ? "err" :
+                              live                          ? "live" :
+                              st == PhoneLinkStateConnected ? "conn" :
+                                                              "wait";
+            if(live) {
+                canvas_draw_box(canvas, px - 1, 35, 128 - px + 1, 10);
+                canvas_set_color(canvas, ColorWhite);
+            }
+            canvas_draw_str(canvas, px, 43, "Phone");
+            canvas_draw_str_aligned(canvas, 126, 43, AlignRight, AlignBottom, txt);
+            canvas_set_color(canvas, ColorBlack);
+        } else if(ble > 0) {
             canvas_draw_str(canvas, px, 43, "BLE");
             snprintf(buf, sizeof(buf), "%lu", (unsigned long)ble);
             canvas_draw_str_aligned(canvas, 127, 43, AlignRight, AlignBottom, buf);
